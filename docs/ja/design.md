@@ -175,13 +175,13 @@ load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trac
 
 ### 6.3 subdirectory task
 
-subdirectory task の扱いは目的別に分ける。検証は [subdirectory task の呼び方](../sketch/ja/2026-12-19-subdirectory-tasks.md) に記録した。
+subdirectory task の扱いは目的別に分ける。検証は [subdirectory task の呼び方](../sketch/ja/2026-12-19-subdirectory-tasks.md)、composition policy の整理は [composition model と cache policy の整理](../sketch/ja/2026-12-19-composition-cache-policy.md) に記録した。
 
 - reusable logic は same-module subpackage として普通に Go import する。これは task composition ではなく code reuse として扱う
 - independent な subdirectory task set は `zuru run -f subdir/Taskfile.go` で直接実行できるようにする。cwd と module context は subdir 側に anchor する
-- root task から subdirectory task へ delegate する必要がある場合、初期実装では recursive zuru subprocess を escape hatch として document する。nested module を跨いでも engine context の誤用が起きないが、正式な composition model は open question に残す
+- root task から subdirectory task へ delegate する必要がある場合、初期の正式 composition model は recursive zuru subprocess とする。nested module を跨いでも engine context の誤用が起きない。child zuru の JSONL は parent から command output text に見えるため、agent は二段階 decode できるが、nested event forwarding は保証しない
 - cross-directory file list で root と subdirectory を1つの package にすることはしない。minigo/Go の file-list rule に反する
-- in-process namespace API は event span、cancellation、dedup を統合できる可能性があるが、module boundary と engine lifecycle の設計が必要なので open question とする
+- in-process namespace API は初期 scope に入れない。event span、cancellation、dedup を統合できる可能性はあるが、module boundary、engine lifecycle、task identity、run-scoped binding の設計を必要とするため、recursive subprocess で不足が具体化してから再検討する
 
 nested module 内の import を持たない named file は root engine でも実行できることがあるが、import resolution は root module context に固定される。zuru はこの partial success を利用せず、nested module では engine を作り直す。
 
@@ -203,6 +203,8 @@ nested module 内の import を持たない named file は root engine でも実
 | `task.Target(target string, deps ...string)` | mtime ベースの up-to-date 判定 |
 | `task.Log(args ...any)` | structured log event を出す |
 | `task.Env(name string)` | environment variable を読む |
+
+`task.Target` は script が explicit に呼ぶ mtime helper であり、zuru が task body を自動で省略する cache ではない。output cache や content-hash based invalidation は zuru の core value に入れない。correct cache には input declaration、env/cwd dependency、tool version、partial write、fake replay との整合が必要であり、observability contract が安定する前に入れると「何が実行されなかったか」の説明が難しくなる。cache policy の整理は [composition model と cache policy の整理](../sketch/ja/2026-12-19-composition-cache-policy.md) に記録した。
 
 `task.Output` で capture された stdout は、外部へ出た output ではないので通常は event 化しない。byte 数、exit status、stderr は `cmd.end` / `cmd.stderr` で観測できる。ただし explicit な command record fixture には stdout/stderr/exit code を保存する。これは script の control flow を replay するために必要で、通常 output への自動露出とは分ける (§13)。
 
