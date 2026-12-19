@@ -25,19 +25,20 @@ type Config struct {
 }
 
 type Runner struct {
-	engine       *minigo.Engine
-	emitter      *events.Emitter
-	ctx          context.Context
-	files        []string
-	dir          string
-	scans        []fileScan
-	tasks        map[string]TaskInfo
-	dryRun       bool
-	traceEffects bool
-	runCount     int
-	commandCtrl  *commandController
-	stdoutFacade *outputFacade
-	stderrFacade *outputFacade
+	engine          *minigo.Engine
+	emitter         *events.Emitter
+	ctx             context.Context
+	files           []string
+	dir             string
+	scans           []fileScan
+	declaredClosure map[string]string
+	tasks           map[string]TaskInfo
+	dryRun          bool
+	traceEffects    bool
+	runCount        int
+	commandCtrl     *commandController
+	stdoutFacade    *outputFacade
+	stderrFacade    *outputFacade
 
 	mu          sync.Mutex
 	current     invocation
@@ -82,31 +83,34 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 	if err != nil {
 		return nil, err
 	}
-	declared := map[string]bool{}
-	for _, scan := range scans {
-		for _, path := range scan.Imports {
-			declared[path] = true
-		}
-	}
-	tracer := &tracingResolver{inner: inner, emitter: emitter, declared: declared}
-	r := &Runner{
-		emitter:      emitter,
-		ctx:          ctx,
-		files:        absFiles,
-		dir:          dir,
-		scans:        scans,
-		tasks:        map[string]TaskInfo{},
-		dryRun:       cfg.DryRun,
-		traceEffects: cfg.TraceEffects,
-		depStates:    map[string]*depState{},
-		waits:        map[*runtime.Task]*depState{},
-		invocations:  map[*runtime.Task]invocation{},
-	}
 	scriptOutput := events.Writer{Emitter: emitter, Stream: "stdout"}
-	r.engine = minigo.NewEngine(dir,
+	baseEngine := minigo.NewEngine(dir,
 		minigo.WithWorkingDir(dir),
 		minigo.WithOutput(scriptOutput),
-	).WithResolver(tracer)
+	)
+	bound := map[string]bool{}
+	for _, path := range baseEngine.BoundPackages() {
+		bound[path] = true
+	}
+	bound[taskPkgPath] = true
+	bound[taskPkgMod] = true
+	declaredClosure := scanDeclaredClosure(absFiles, inner, bound)
+	tracer := &tracingResolver{inner: inner, emitter: emitter, declared: declaredClosure}
+	r := &Runner{
+		emitter:         emitter,
+		ctx:             ctx,
+		files:           absFiles,
+		dir:             dir,
+		scans:           scans,
+		declaredClosure: declaredClosure,
+		tasks:           map[string]TaskInfo{},
+		dryRun:          cfg.DryRun,
+		traceEffects:    cfg.TraceEffects,
+		depStates:       map[string]*depState{},
+		waits:           map[*runtime.Task]*depState{},
+		invocations:     map[*runtime.Task]invocation{},
+	}
+	r.engine = baseEngine.WithResolver(tracer)
 	r.stdoutFacade = newOutputFacade(os.Stdout, emitter, "stdout")
 	r.stderrFacade = newOutputFacade(os.Stderr, emitter, "stderr")
 	var recorder *commandRecorder
@@ -179,6 +183,15 @@ func (r *Runner) Tasks() []TaskInfo {
 	return out
 }
 
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
 func (r *Runner) EmitLoadEntry() {
 	host := map[string]bool{}
 	for _, path := range r.engine.BoundPackages() {
@@ -193,6 +206,8 @@ func (r *Runner) EmitLoadEntry() {
 			resolution := "source-or-unknown"
 			if host[path] {
 				resolution = "host-bound"
+			} else if r.declaredClosure[path] == "user-source" {
+				resolution = "user-source"
 			}
 			imports = append(imports, map[string]any{"path": path, "resolution": resolution})
 		}
@@ -201,9 +216,14 @@ func (r *Runner) EmitLoadEntry() {
 			"declared_imports": imports,
 		})
 	}
+	closure := make([]any, 0, len(r.declaredClosure))
+	for _, path := range sortedKeys(r.declaredClosure) {
+		closure = append(closure, map[string]any{"path": path, "resolution": r.declaredClosure[path], "best_effort": true})
+	}
 	r.emitter.Emit("load.entry", map[string]any{
-		"mode":  "explicit-file-set",
-		"files": files,
+		"mode":                    "explicit-file-set",
+		"files":                   files,
+		"declared_import_closure": closure,
 	})
 }
 
