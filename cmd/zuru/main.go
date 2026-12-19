@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -73,20 +71,24 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 		}
 		specs := opts.tasks
 		if len(specs) == 0 {
-			specs = []runner.TaskSpec{{Name: "Default", Args: []string{}}}
+			specs = []runner.TaskSpec{{Name: "Default", Args: []any{}}}
 		}
 		runErr := r.RunTasks(ctx, specs)
 		closeErr := r.Close()
 		if runErr != nil {
-			kind := "task"
+			kind, trapCode := runner.ClassifyError(ctx, runErr, "task")
 			status, code = "error", 1
-			if ctx.Err() != nil || errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
-				kind = "cancellation"
+			switch kind {
+			case "usage":
+				code = 2
+			case "cancelled":
 				status, code = "cancelled", 130
+			case "internal":
+				code = 3
 			}
-			emitter.Emit("error", zuruevents.ErrorData(kind, "", runErr))
+			emitter.Emit("error", zuruevents.ErrorDataWithTrap(kind, "", runErr, trapCode))
 		} else if closeErr != nil {
-			emitter.Emit("error", zuruevents.ErrorData("command-trace", opts.recordCommands, closeErr))
+			emitter.Emit("error", zuruevents.ErrorData("replay", opts.recordCommands+opts.replayCommands, closeErr))
 			status, code = "error", 1
 		}
 		taskCount = r.RunCount()
@@ -143,12 +145,9 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 			} else {
 				v = strings.TrimPrefix(a, "--task-json=")
 			}
-			var spec runner.TaskSpec
-			if err := json.Unmarshal([]byte(v), &spec); err != nil {
+			spec, err := parseTaskJSON(v)
+			if err != nil {
 				return opts, fmt.Errorf("invalid --task-json: %w", err)
-			}
-			if spec.Name == "" {
-				return opts, fmt.Errorf("invalid --task-json: name is required")
 			}
 			opts.tasks = append(opts.tasks, spec)
 		case a == "--record-commands" || strings.HasPrefix(a, "--record-commands="):
@@ -178,17 +177,16 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 				if j := strings.IndexByte(a, ':'); j >= 0 {
 					name, targs = a[:j], strings.Split(a[j+1:], ",")
 				}
-				opts.tasks = append(opts.tasks, runner.TaskSpec{Name: name, Args: targs})
+				args := make([]any, len(targs))
+				for i, arg := range targs {
+					args[i] = arg
+				}
+				opts.tasks = append(opts.tasks, runner.TaskSpec{Name: name, Args: args, Positional: true})
 			}
 		}
 	}
 	if len(opts.files) == 0 {
 		opts.files = []string{"Taskfile.go"}
-	}
-	for i := range opts.tasks {
-		if opts.tasks[i].Args == nil {
-			opts.tasks[i].Args = []string{}
-		}
 	}
 	if opts.recordCommands != "" && opts.replayCommands != "" {
 		return opts, fmt.Errorf("--record-commands and --replay-commands cannot be combined")

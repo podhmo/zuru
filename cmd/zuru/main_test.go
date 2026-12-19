@@ -411,6 +411,10 @@ func Fail() error { return task.Run("sh", "-c", "exit 7") }
 	if len(ends) != 1 || ends[0].Data["exit_code"] != float64(7) || ends[0].Data["status"] != "error" {
 		t.Fatalf("cmd.end mismatch: %#v", ends)
 	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "command" {
+		t.Fatalf("command error kind mismatch: %#v", errs)
+	}
 }
 
 func TestUsageErrorIsJSONL(t *testing.T) {
@@ -584,6 +588,9 @@ func Default() { task.Deps(A) }
 	if len(errs) != 1 || !strings.Contains(errs[0].Data["error"].(map[string]any)["message"].(string), "dependency cycle") {
 		t.Fatalf("cycle error mismatch: %#v", errs)
 	}
+	if errs[0].Data["error"].(map[string]any)["kind"] != "dependency" {
+		t.Fatalf("dependency error kind mismatch: %#v", errs[0].Data)
+	}
 }
 
 func TestCancellationClosesTaskCommandAndRun(t *testing.T) {
@@ -638,7 +645,7 @@ func Default() error { return task.Sh("sleep 5") }
 		t.Fatalf("run.end statuses = %#v", got)
 	}
 	errs := eventsOfType(events, "error")
-	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "cancellation" {
+	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "cancelled" {
 		t.Fatalf("cancellation error mismatch: %#v", errs)
 	}
 }
@@ -948,6 +955,195 @@ func Default() { cmd := exec.Command("sh", "-c", "true"); ` + tc.expr + ` }
 			errs := eventsOfType(events, "error")
 			if len(errs) != 1 || !strings.Contains(errs[0].Data["error"].(map[string]any)["message"].(string), tc.want) {
 				t.Fatalf("unsupported surface error mismatch: %#v", errs)
+			}
+		})
+	}
+}
+
+func TestTypedTaskArgs(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "strings"
+    "github.com/podhmo/zuru/task"
+)
+
+// Deploy deploys with typed scalar args.
+func Deploy(env string, replicas int, dry bool) { task.Log(env, replicas, dry) }
+
+// Join joins variadic strings.
+func Join(parts ...string) { task.Log(strings.Join(parts, ",")) }
+
+// Names joins a string slice.
+func Names(xs []string) { task.Log(strings.Join(xs, ",")) }
+`,
+	})
+	t.Run("positional scalar conversion", func(t *testing.T) {
+		code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Deploy:prod,3,true")
+		if code != 0 {
+			t.Fatalf("exit code = %d: %#v", code, events)
+		}
+		logs := eventsOfType(events, "log")
+		if len(logs) != 1 || logs[0].Data["message"] != "prod 3 true" {
+			t.Fatalf("typed positional log mismatch: %#v", logs)
+		}
+	})
+	t.Run("variadic positional", func(t *testing.T) {
+		code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Join:a,b,c")
+		if code != 0 {
+			t.Fatalf("exit code = %d: %#v", code, events)
+		}
+		logs := eventsOfType(events, "log")
+		if len(logs) != 1 || logs[0].Data["message"] != "a,b,c" {
+			t.Fatalf("variadic log mismatch: %#v", logs)
+		}
+	})
+	t.Run("json args string slice", func(t *testing.T) {
+		code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--task-json", `{"name":"Names","args":[["a","b"]]}`)
+		if code != 0 {
+			t.Fatalf("exit code = %d: %#v", code, events)
+		}
+		logs := eventsOfType(events, "log")
+		if len(logs) != 1 || logs[0].Data["message"] != "a,b" {
+			t.Fatalf("slice log mismatch: %#v", logs)
+		}
+	})
+	t.Run("json params", func(t *testing.T) {
+		code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--task-json", `{"name":"Deploy","params":{"dry":true,"replicas":2,"env":"prod"}}`)
+		if code != 0 {
+			t.Fatalf("exit code = %d: %#v", code, events)
+		}
+		logs := eventsOfType(events, "log")
+		if len(logs) != 1 || logs[0].Data["message"] != "prod 2 true" {
+			t.Fatalf("params log mismatch: %#v", logs)
+		}
+	})
+}
+
+func TestTypedTaskArgUsageErrors(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Deploy deploys with typed scalar args.
+func Deploy(env string, replicas int, dry bool) {}
+`,
+	})
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "missing", args: []string{"--task-json", `{"name":"Deploy","params":{"env":"prod","replicas":1}}`}, want: "missing required parameter"},
+		{name: "unknown", args: []string{"--task-json", `{"name":"Deploy","params":{"env":"prod","replicas":1,"dry":true,"extra":1}}`}, want: "no parameter"},
+		{name: "duplicate", args: []string{"--task-json", `{"name":"Deploy","params":{"env":"prod","env":"eu","replicas":1,"dry":true}}`}, want: "duplicate param"},
+		{name: "conversion", args: []string{"Deploy:prod,not-int,true"}, want: "cannot parse"},
+		{name: "args and params", args: []string{"--task-json", `{"name":"Deploy","args":["prod",1,true],"params":{"env":"prod","replicas":1,"dry":true}}`}, want: "cannot be combined"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"run", "-f", filepath.Join(dir, "Taskfile.go")}, tc.args...)
+			code, events := runCLI(t, args...)
+			if code != 2 {
+				t.Fatalf("exit code = %d, want 2: %#v", code, events)
+			}
+			errs := eventsOfType(events, "error")
+			if len(errs) != 1 {
+				t.Fatalf("error event count = %d: %#v", len(errs), events)
+			}
+			errObj := errs[0].Data["error"].(map[string]any)
+			if errObj["kind"] != "usage" || !strings.Contains(errObj["message"].(string), tc.want) {
+				t.Fatalf("usage error mismatch: %#v", errObj)
+			}
+		})
+	}
+}
+
+func TestLoadErrorTaxonomy(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		src  string
+		want string
+	}{
+		{name: "parse", src: `//go:build task
+
+package main
+
+// Broken parse.
+func Broken( {
+`, want: "expected"},
+		{name: "duplicate symbol", src: `//go:build task
+
+package main
+
+// Broken duplicates.
+func Broken() {}
+func Broken() {}
+`, want: "redeclared"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeFixture(t, map[string]string{"Taskfile.go": tc.src})
+			code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Broken")
+			if code != 1 {
+				t.Fatalf("exit code = %d, want 1: %#v", code, events)
+			}
+			errs := eventsOfType(events, "error")
+			if len(errs) != 1 {
+				t.Fatalf("error count = %d: %#v", len(errs), events)
+			}
+			errObj := errs[0].Data["error"].(map[string]any)
+			if errObj["kind"] != "load" || !strings.Contains(errObj["message"].(string), tc.want) {
+				t.Fatalf("load error mismatch: %#v", errObj)
+			}
+		})
+	}
+}
+
+func TestErrorTaxonomyKinds(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "errors"
+
+// Fail returns a task error.
+func Fail() error { return errors.New("boom") }
+
+// Panic panics.
+func Panic() { panic("boom") }
+
+// Trap references an undefined helper.
+func Trap() { missingHelper() }
+`,
+	})
+	for _, tc := range []struct {
+		task     string
+		kind     string
+		trapCode string
+	}{
+		{task: "Fail", kind: "task"},
+		{task: "Panic", kind: "panic"},
+		{task: "Trap", kind: "trap", trapCode: "MG-UNDEF"},
+	} {
+		t.Run(tc.task, func(t *testing.T) {
+			code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), tc.task)
+			if code != 1 {
+				t.Fatalf("exit code = %d, want 1: %#v", code, events)
+			}
+			ends := eventsOfType(events, "task.end")
+			if len(ends) != 1 {
+				t.Fatalf("task.end count = %d: %#v", len(ends), events)
+			}
+			errObj := ends[0].Data["error"].(map[string]any)
+			if errObj["kind"] != tc.kind {
+				t.Fatalf("kind = %#v, want %s: %#v", errObj["kind"], tc.kind, errObj)
+			}
+			if tc.trapCode != "" && errObj["trap_code"] != tc.trapCode {
+				t.Fatalf("trap_code = %#v, want %s: %#v", errObj["trap_code"], tc.trapCode, errObj)
 			}
 		})
 	}

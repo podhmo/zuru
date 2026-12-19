@@ -11,11 +11,17 @@ import (
 	"strings"
 )
 
+type TaskParam struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Variadic bool   `json:"variadic,omitempty"`
+}
+
 type TaskInfo struct {
-	Name   string   `json:"name"`
-	Params []string `json:"params"`
-	Doc    string   `json:"doc,omitempty"`
-	File   string   `json:"file,omitempty"`
+	Name   string      `json:"name"`
+	Params []TaskParam `json:"params"`
+	Doc    string      `json:"doc,omitempty"`
+	File   string      `json:"file,omitempty"`
 }
 
 type fileScan struct {
@@ -92,22 +98,26 @@ func discoverTasks(scans []fileScan) []TaskInfo {
 	return out
 }
 
-func taskShape(ft *ast.FuncType) ([]string, bool) {
+func taskShape(ft *ast.FuncType) ([]TaskParam, bool) {
 	if ft.TypeParams != nil && len(ft.TypeParams.List) > 0 {
 		return nil, false
 	}
-	var names []string
+	var params []TaskParam
 	if ft.Params != nil {
-		for _, f := range ft.Params.List {
-			id, ok := f.Type.(*ast.Ident)
-			if !ok || id.Name != "string" {
+		for fieldIndex, f := range ft.Params.List {
+			typ, variadic, ok := taskParamType(f.Type)
+			if !ok {
+				return nil, false
+			}
+			if variadic && fieldIndex != len(ft.Params.List)-1 {
 				return nil, false
 			}
 			if len(f.Names) == 0 {
-				names = append(names, "arg")
+				params = append(params, TaskParam{Name: fmt.Sprintf("arg%d", len(params)+1), Type: typ, Variadic: variadic})
+				continue
 			}
 			for _, n := range f.Names {
-				names = append(names, n.Name)
+				params = append(params, TaskParam{Name: n.Name, Type: typ, Variadic: variadic})
 			}
 		}
 	}
@@ -120,7 +130,7 @@ func taskShape(ft *ast.FuncType) ([]string, bool) {
 				nres += len(f.Names)
 			}
 		}
-		if nres != 1 {
+		if nres != 1 || len(ft.Results.List) != 1 {
 			return nil, false
 		}
 		id, ok := ft.Results.List[0].Type.(*ast.Ident)
@@ -128,5 +138,28 @@ func taskShape(ft *ast.FuncType) ([]string, bool) {
 			return nil, false
 		}
 	}
-	return names, true
+	return params, true
+}
+
+func taskParamType(expr ast.Expr) (typ string, variadic bool, ok bool) {
+	if ell, isEllipsis := expr.(*ast.Ellipsis); isEllipsis {
+		id, isIdent := ell.Elt.(*ast.Ident)
+		if isIdent && id.Name == "string" {
+			return "string", true, true
+		}
+		return "", false, false
+	}
+	if id, isIdent := expr.(*ast.Ident); isIdent {
+		switch id.Name {
+		case "string", "bool", "int":
+			return id.Name, false, true
+		}
+		return "", false, false
+	}
+	if arr, isArray := expr.(*ast.ArrayType); isArray && arr.Len == nil {
+		if id, isIdent := arr.Elt.(*ast.Ident); isIdent && id.Name == "string" {
+			return "[]string", false, true
+		}
+	}
+	return "", false, false
 }

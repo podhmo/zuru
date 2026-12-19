@@ -19,6 +19,7 @@ type ErrorObject struct {
 	Message   string `json:"message"`
 	Operation string `json:"operation,omitempty"`
 	Cause     string `json:"cause,omitempty"`
+	TrapCode  string `json:"trap_code,omitempty"`
 }
 
 type Event struct {
@@ -89,7 +90,11 @@ func (e *Emitter) Error(kind string, err error) {
 }
 
 func ErrorData(kind, operation string, err error) map[string]any {
-	obj := ErrorObject{Kind: kind, Message: errString(err)}
+	return ErrorDataWithTrap(kind, operation, err, "")
+}
+
+func ErrorDataWithTrap(kind, operation string, err error, trapCode string) map[string]any {
+	obj := ErrorObject{Kind: kind, Message: errString(err), TrapCode: trapCode}
 	if operation != "" {
 		obj.Operation = operation
 	}

@@ -214,8 +214,11 @@ func (r *Runner) RunTasks(ctx context.Context, specs []TaskSpec) error {
 }
 
 type TaskSpec struct {
-	Name string   `json:"name"`
-	Args []string `json:"args"`
+	Name       string         `json:"name"`
+	Args       []any          `json:"args,omitempty"`
+	Params     map[string]any `json:"params,omitempty"`
+	HasParams  bool           `json:"-"`
+	Positional bool           `json:"-"`
 }
 
 func (r *Runner) CommandCount() int {
@@ -234,10 +237,11 @@ func (r *Runner) RunCount() int {
 func (r *Runner) RunTask(ctx context.Context, spec TaskSpec) error {
 	info, ok := r.tasks[spec.Name]
 	if !ok {
-		return fmt.Errorf("no task %q (run list to inspect tasks)", spec.Name)
+		return usageErrorf("no task %q (run list to inspect tasks)", spec.Name)
 	}
-	if len(spec.Args) != len(info.Params) {
-		return fmt.Errorf("task %s takes %d args (%v), got %d", spec.Name, len(info.Params), info.Params, len(spec.Args))
+	argv, err := buildTaskArgs(spec, info)
+	if err != nil {
+		return err
 	}
 	spanID := r.emitter.NewSpanID()
 	r.mu.Lock()
@@ -251,14 +255,12 @@ func (r *Runner) RunTask(ctx context.Context, spec TaskSpec) error {
 		"args":   spec.Args,
 		"origin": "explicit",
 	})
-	argv := make([]runtime.Value, len(spec.Args))
-	for i, a := range spec.Args {
-		argv[i] = a
-	}
 	res, callErr := r.engine.RunFiles(ctx, r.files, spec.Name, argv...)
-	err := callErr
+	err = callErr
+	defaultKind := "load"
 	if err == nil {
 		err = resultErr(res)
+		defaultKind = "task"
 	}
 	status := "ok"
 	cancelled := isCancellation(ctx, err)
@@ -272,17 +274,18 @@ func (r *Runner) RunTask(ctx context.Context, spec TaskSpec) error {
 		}
 	}
 	data := map[string]any{"status": status, "duration_ms": events.DurationMS(start)}
+	kind, trapCode := "", ""
 	if err != nil {
-		kind := "task"
-		if cancelled {
-			kind = "cancellation"
-		}
-		for k, v := range events.ErrorData(kind, spec.Name, err) {
+		kind, trapCode = ClassifyError(ctx, err, defaultKind)
+		for k, v := range events.ErrorDataWithTrap(kind, spec.Name, err, trapCode) {
 			data[k] = v
 		}
 	}
 	r.emitter.EmitContext("task.end", spanID, "", spec.Name, data)
-	return err
+	if err != nil {
+		return &classifiedError{kind: kind, trapCode: trapCode, err: err}
+	}
+	return nil
 }
 
 func (r *Runner) setCurrent(in invocation) {

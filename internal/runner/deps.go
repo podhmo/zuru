@@ -147,7 +147,7 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 	}
 	for _, st := range states {
 		if err := r.await(cur, st, "task.Deps"); err != nil {
-			return nil, fmt.Errorf("dep %s: %w", st.label, err)
+			return nil, &dependencyError{label: st.label, err: err}
 		}
 	}
 	return runtime.NIL, nil
@@ -170,7 +170,7 @@ func (r *Runner) serialDeps(v runtime.VMCaller, args []runtime.Value) (runtime.V
 				return nil, fmt.Errorf("task.SerialDeps: dependency cycle at %s", label)
 			}
 			if err := r.await(cur, st, "task.SerialDeps"); err != nil {
-				return nil, fmt.Errorf("dep %s: %w", label, err)
+				return nil, &dependencyError{label: label, err: err}
 			}
 			continue
 		}
@@ -180,7 +180,7 @@ func (r *Runner) serialDeps(v runtime.VMCaller, args []runtime.Value) (runtime.V
 		st.err = err
 		close(st.done)
 		if err != nil {
-			return nil, fmt.Errorf("dep %s: %w", label, err)
+			return nil, &dependencyError{label: label, err: err}
 		}
 	}
 	return runtime.NIL, nil
@@ -204,7 +204,7 @@ func (r *Runner) callDependency(v runtime.VMCaller, inv invocation, fn runtime.V
 	}
 	data := map[string]any{"status": status, "duration_ms": events.DurationMS(start)}
 	if err != nil {
-		for k, v := range events.ErrorData("dependency", inv.task, err) {
+		for k, v := range errorEventData(r.ctx, "task", inv.task, err) {
 			data[k] = v
 		}
 	}
