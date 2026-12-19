@@ -836,3 +836,34 @@ func Default() error { var err error; task.Log("nilerr", err); task.Log("nil", n
 		t.Fatalf("nil log rendering mismatch: %#v", logs)
 	}
 }
+
+func TestCommandReplayPreservesNonzeroExitAndStderr(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default fails.
+func Default() error { return task.Sh("printf problem >&2; exit 7") }
+`,
+	})
+	trace := filepath.Join(dir, "trace.jsonl")
+	code, _ := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--record-commands", trace)
+	if code != 1 {
+		t.Fatalf("record exit code = %d, want 1", code)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--replay-commands", trace)
+	if code != 1 {
+		t.Fatalf("replay exit code = %d, want 1", code)
+	}
+	ends := eventsOfType(events, "cmd.end")
+	if len(ends) != 1 {
+		t.Fatalf("cmd.end count = %d", len(ends))
+	}
+	data := ends[0].Data
+	if data["status"] != "error" || data["exit_code"].(float64) != 7 || data["stderr_bytes"].(float64) != 7 {
+		t.Fatalf("replayed failure cmd.end mismatch: %#v", data)
+	}
+}
