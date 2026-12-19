@@ -1679,3 +1679,109 @@ func Default() error {
 		}
 	}
 }
+
+func TestLoadTraceClassificationAndDeclaredClosure(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "fmt"
+    "os"
+    "fixture.test/zuru-cli/subpkg"
+)
+
+// Default uses host-bound and user-source imports.
+func Default() {
+    fmt.Println(subpkg.Value())
+    _ = os.Getenv("ZURU_TEST")
+}
+`,
+		"subpkg/sub.go": `package subpkg
+
+import "fixture.test/zuru-cli/transitive"
+
+func Value() string { return transitive.Value() }
+`,
+		"transitive/transitive.go": `package transitive
+
+func Value() string { return "ok" }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	entries := eventsOfType(events, "load.entry")
+	if len(entries) != 1 {
+		t.Fatalf("load.entry count = %d", len(entries))
+	}
+	closure, ok := entries[0].Data["declared_import_closure"].([]any)
+	if !ok || len(closure) == 0 {
+		t.Fatalf("declared closure missing: %#v", entries[0].Data)
+	}
+	closureByPath := map[string]string{}
+	for _, item := range closure {
+		obj := item.(map[string]any)
+		closureByPath[obj["path"].(string)] = obj["resolution"].(string)
+		if obj["best_effort"] != true {
+			t.Fatalf("closure entry lacks best_effort: %#v", obj)
+		}
+	}
+	for path, want := range map[string]string{
+		"fmt":                              "host-bound",
+		"os":                               "host-bound",
+		"fixture.test/zuru-cli/subpkg":     "user-source",
+		"fixture.test/zuru-cli/transitive": "user-source",
+	} {
+		if closureByPath[path] != want {
+			t.Fatalf("closure %s = %q, want %q: %#v", path, closureByPath[path], want, closureByPath)
+		}
+	}
+	origins := map[string]string{}
+	for _, ev := range eventsOfType(events, "load.package") {
+		if path, ok := ev.Data["requested_import_path"].(string); ok {
+			origins[path] = ev.Data["origin"].(string)
+		}
+	}
+	if origins["fixture.test/zuru-cli/subpkg"] != "user-source" || origins["fixture.test/zuru-cli/transitive"] != "user-source" {
+		t.Fatalf("user source origins mismatch: %#v", origins)
+	}
+	if origins["io/fs"] != "host-internal" {
+		t.Fatalf("io/fs origin = %q, want host-internal: %#v", origins["io/fs"], origins)
+	}
+}
+
+func TestLoadTraceSharedDirectImportIsAmbiguous(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "io/fs"
+    "os"
+)
+
+// Default directly uses a package also materialized through host internals.
+func Default() {
+    _ = fs.ValidPath("x")
+    _ = os.Getenv("ZURU_TEST")
+}
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	found := ""
+	for _, ev := range eventsOfType(events, "load.package") {
+		if ev.Data["requested_import_path"] == "io/fs" {
+			found = ev.Data["origin"].(string)
+		}
+	}
+	if found != "ambiguous" {
+		t.Fatalf("io/fs origin = %q, want ambiguous", found)
+	}
+}
