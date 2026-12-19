@@ -642,3 +642,82 @@ func Default() error { return task.Sh("sleep 5") }
 		t.Fatalf("cancellation error mismatch: %#v", errs)
 	}
 }
+
+func TestCommandRecordReplayAndStrictUnmatched(t *testing.T) {
+	fixture := `//go:build task
+
+package main
+
+import (
+    "os"
+    "os/exec"
+
+    "github.com/podhmo/zuru/task"
+)
+
+// Default branches on captured output.
+func Default() error {
+    out, err := task.Output("sh", "-c", "if [ -f sentinel ]; then printf again; else touch sentinel; printf first; fi")
+    if err != nil { return err }
+    if out == "first" { task.Log("branch", "yes") } else { task.Log("branch", "no") }
+    cmd := exec.Command("sh", "-c", "printf visible")
+    cmd.Stdout = os.Stdout
+    return cmd.Run()
+}
+`
+	dir := writeFixture(t, map[string]string{"Taskfile.go": fixture})
+	trace := filepath.Join(dir, "trace.jsonl")
+	code, _ := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--record-commands", trace)
+	if code != 0 {
+		t.Fatalf("record exit code = %d", code)
+	}
+	traceBytes, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := bytes.Split(bytes.TrimSpace(traceBytes), []byte("\n"))
+	if len(lines) != 2 {
+		t.Fatalf("trace entry count = %d, want 2: %s", len(lines), traceBytes)
+	}
+	var first map[string]any
+	if err := json.Unmarshal(lines[0], &first); err != nil {
+		t.Fatal(err)
+	}
+	if first["v"].(float64) != 1 || first["type"] != "command" || first["stdout"] != "first" || first["exit_code"].(float64) != 0 {
+		t.Fatalf("first trace entry mismatch: %#v", first)
+	}
+
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--replay-commands", trace)
+	if code != 0 {
+		t.Fatalf("replay exit code = %d", code)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 1 || logs[0].Data["message"] != "branch yes" {
+		t.Fatalf("replay branch mismatch: %#v", logs)
+	}
+	stdout := eventsOfType(events, "cmd.stdout")
+	if len(stdout) != 1 || stdout[0].Data["text"] != "visible" {
+		t.Fatalf("replay stdout mismatch: %#v", stdout)
+	}
+	cmdStarts := eventsOfType(events, "cmd.start")
+	if len(cmdStarts) != 2 || cmdStarts[0].Data["command_mode"] != "replay" {
+		t.Fatalf("replay command_mode mismatch: %#v", cmdStarts)
+	}
+
+	changed := strings.Replace(fixture, "printf first; fi", "printf changed; fi", 1)
+	if err := os.WriteFile(filepath.Join(dir, "Taskfile.go"), []byte(changed), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events = runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--replay-commands", trace)
+	if code != 1 {
+		t.Fatalf("unmatched replay exit code = %d, want 1", code)
+	}
+	ends := eventsOfType(events, "cmd.end")
+	if len(ends) != 1 {
+		t.Fatalf("unmatched cmd.end count = %d", len(ends))
+	}
+	errObj := ends[0].Data["error"].(map[string]any)
+	if errObj["kind"] != "replay" || !strings.Contains(errObj["message"].(string), "unmatched") {
+		t.Fatalf("unmatched replay error mismatch: %#v", errObj)
+	}
+}
