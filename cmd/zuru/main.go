@@ -3,13 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"syscall"
 	"time"
 
 	zuruevents "github.com/podhmo/zuru/internal/events"
@@ -19,7 +22,9 @@ import (
 var version = "dev"
 
 func main() {
-	os.Exit(runMain(context.Background(), os.Args[1:], os.Stdout))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(runMain(ctx, os.Args[1:], os.Stdout))
 }
 
 func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
@@ -71,8 +76,13 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 			specs = []runner.TaskSpec{{Name: "Default", Args: []string{}}}
 		}
 		if err := r.RunTasks(ctx, specs); err != nil {
-			emitter.Emit("error", zuruevents.ErrorData("task", "", err))
+			kind := "task"
 			status, code = "error", 1
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				kind = "cancellation"
+				status, code = "cancelled", 130
+			}
+			emitter.Emit("error", zuruevents.ErrorData(kind, "", err))
 		}
 		taskCount = r.RunCount()
 		commandCount = r.CommandCount()

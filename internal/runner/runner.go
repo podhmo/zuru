@@ -2,6 +2,7 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,6 +24,7 @@ type Config struct {
 type Runner struct {
 	engine       *minigo.Engine
 	emitter      *events.Emitter
+	ctx          context.Context
 	files        []string
 	dir          string
 	scans        []fileScan
@@ -85,6 +87,7 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 	tracer := &tracingResolver{inner: inner, emitter: emitter, declared: declared}
 	r := &Runner{
 		emitter:     emitter,
+		ctx:         ctx,
 		files:       absFiles,
 		dir:         dir,
 		scans:       scans,
@@ -103,6 +106,7 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 	r.stderrFacade = newOutputFacade(os.Stderr, emitter, "stderr")
 	r.commandCtrl = &commandController{
 		emitter: emitter,
+		ctx:     ctx,
 		dir:     dir,
 		dryRun:  cfg.DryRun,
 		stdout:  r.stdoutFacade,
@@ -166,6 +170,9 @@ func (r *Runner) EmitLoadEntry() {
 
 func (r *Runner) RunTasks(ctx context.Context, specs []TaskSpec) error {
 	for _, spec := range specs {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if err := r.RunTask(ctx, spec); err != nil {
 			return err
 		}
@@ -221,12 +228,23 @@ func (r *Runner) RunTask(ctx context.Context, spec TaskSpec) error {
 		err = resultErr(res)
 	}
 	status := "ok"
+	cancelled := isCancellation(ctx, err)
 	if err != nil {
 		status = "error"
 	}
+	if cancelled {
+		status = "cancelled"
+		if err == nil {
+			err = ctx.Err()
+		}
+	}
 	data := map[string]any{"status": status, "duration_ms": events.DurationMS(start)}
 	if err != nil {
-		for k, v := range events.ErrorData("task", spec.Name, err) {
+		kind := "task"
+		if cancelled {
+			kind = "cancellation"
+		}
+		for k, v := range events.ErrorData(kind, spec.Name, err) {
 			data[k] = v
 		}
 	}
@@ -289,4 +307,11 @@ func (r *Runner) currentInvocation(v runtime.VMCaller) (spanID, taskName string)
 	}
 	r.mu.Unlock()
 	return in.spanID, in.task
+}
+
+func isCancellation(ctx context.Context, err error) bool {
+	if ctx != nil && ctx.Err() != nil {
+		return true
+	}
+	return err != nil && (errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded))
 }

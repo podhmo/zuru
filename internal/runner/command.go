@@ -20,6 +20,7 @@ import (
 
 type commandController struct {
 	emitter *events.Emitter
+	ctx     context.Context
 	dir     string
 	dryRun  bool
 
@@ -122,6 +123,7 @@ type observedCmd struct {
 
 	ctrl         *commandController
 	ctx          context.Context
+	finishCtx    context.CancelFunc
 	spanID       string
 	parentSpanID string
 	task         string
@@ -140,14 +142,33 @@ func (c *commandController) newObserved(argv []string, ctx context.Context, inv 
 		return nil
 	}
 	spanID := c.emitter.NewSpanID()
+	ctx, finishCtx := c.commandContext(ctx)
 	return &observedCmd{
 		Path:         argv[0],
 		Args:         append([]string(nil), argv...),
 		ctrl:         c,
 		ctx:          ctx,
+		finishCtx:    finishCtx,
 		spanID:       spanID,
 		parentSpanID: inv.spanID,
 		task:         inv.task,
+	}
+}
+
+func (c *commandController) commandContext(scriptCtx context.Context) (context.Context, context.CancelFunc) {
+	noop := func() {}
+	base := c.ctx
+	if base == nil || base.Done() == nil {
+		return scriptCtx, noop
+	}
+	if scriptCtx == nil {
+		return base, noop
+	}
+	ctx, cancel := context.WithCancel(scriptCtx)
+	stop := context.AfterFunc(base, cancel)
+	return ctx, func() {
+		stop()
+		cancel()
 	}
 }
 
@@ -194,6 +215,9 @@ func (c *observedCmd) emitStart(capture string) {
 }
 
 func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
+	if c.finishCtx != nil {
+		c.finishCtx()
+	}
 	c.mu.Lock()
 	if c.ended {
 		c.mu.Unlock()
@@ -211,10 +235,14 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		stderrBytes = c.errW.byteCount()
 	}
 	status := "ok"
+	cancelled := c.cancelled()
 	if c.ctrl.dryRun {
 		status = "skipped"
 	} else if err != nil {
 		status = "error"
+	}
+	if cancelled && !c.ctrl.dryRun {
+		status = "cancelled"
 	}
 	data := map[string]any{
 		"status":       status,
@@ -227,13 +255,24 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		if errors.As(err, &ee) {
 			data["exit_code"] = ee.ExitCode()
 		}
-		for k, v := range events.ErrorData("command", strings.Join(c.Args, " "), err) {
+		kind := "command"
+		if cancelled {
+			kind = "cancellation"
+		}
+		for k, v := range events.ErrorData(kind, strings.Join(c.Args, " "), err) {
 			data[k] = v
 		}
 	} else if !c.ctrl.dryRun {
 		data["exit_code"] = 0
 	}
 	c.ctrl.emitter.EmitContext("cmd.end", c.spanID, c.parentSpanID, c.task, data)
+}
+
+func (c *observedCmd) cancelled() bool {
+	if c.ctrl.ctx != nil && c.ctrl.ctx.Err() != nil {
+		return true
+	}
+	return c.ctx != nil && c.ctx.Err() != nil
 }
 
 func (c *observedCmd) Run() error {
