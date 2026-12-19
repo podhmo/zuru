@@ -3,6 +3,7 @@
 ## To Be Implemented
 
 - [ ] **foundation を実装する** — `cmd/zuru`、`internal/events`、最小 runner、`task` stub package を作り、`list` / `run` / lifecycle event を成立させる。`run` は `GoCompatibleInit`、`list` は execution を伴わない parse にする。設計は [docs/ja/design.md](docs/ja/design.md) の §17 の stage 1。
+- [ ] **engine/session lifecycle を実装する** — per-run engine、run 内で共有する1つの session state、same-process dependency execution、cancelled engine/session non-reuse、将来 `NewSession` を使う場合の run-scoped binding rebind を runner に入れる。設計は [docs/ja/design.md](docs/ja/design.md) §11.1、検証は [engine/session lifecycle の検証](docs/sketch/ja/2026-12-19-engine-session-lifecycle.md)。
 - [ ] **load trace を実装する** — entry file set、declared imports、materialized source package、host/internal classification を `load.entry` / `load.package` event として出す。設計は [docs/ja/design.md](docs/ja/design.md) の §6.2、検証は [docs/sketch/ja/2026-12-19-load-trace.md](docs/sketch/ja/2026-12-19-load-trace.md) と [docs/sketch/ja/2026-12-19-init-mode.md](docs/sketch/ja/2026-12-19-init-mode.md)。
 - [ ] **effect boundary を実装する** — script output、`task.Sh` / `Run` / `Output`、direct `os/exec` interception、embedded command controller を JSONL event に接続する。設計は [docs/ja/design.md](docs/ja/design.md) の §10。
 - [ ] **dependency runtime を実装する** — `Deps` / `SerialDeps` / `F`、dedup、cycle 検出、dependency graph events を実装する。設計は [docs/ja/design.md](docs/ja/design.md) の §11。
