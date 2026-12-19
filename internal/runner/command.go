@@ -140,6 +140,8 @@ type observedCmd struct {
 	start         time.Time
 	recOut        *syncBuffer
 	recErr        *syncBuffer
+	recCombined   *syncBuffer
+	capture       string
 	replay        *recordedCommand
 	replayErr     error
 	replayWritten bool
@@ -190,8 +192,8 @@ func (c *observedCmd) prepare() *exec.Cmd {
 	cmd.Dir = c.ctrl.resolveDir(c.Dir)
 	cmd.Env = c.Env
 	cmd.Stdin = c.Stdin
-	c.recOut = &syncBuffer{}
-	c.recErr = &syncBuffer{}
+	c.recOut = newSyncBuffer(c.ctrl.recorder != nil)
+	c.recErr = newSyncBuffer(c.ctrl.recorder != nil)
 	cmd.Stdout = captureWriter(c.wrapStream(c.Stdout, "stdout"), c.recOut)
 	cmd.Stderr = captureWriter(c.wrapStream(c.Stderr, "stderr"), c.recErr)
 	return cmd
@@ -214,6 +216,7 @@ func (c *observedCmd) wrapStream(w io.Writer, stream string) io.Writer {
 }
 
 func (c *observedCmd) emitStart(capture string) {
+	c.capture = capture
 	c.ctrl.increment()
 	c.start = time.Now()
 	c.ctrl.emitter.EmitContext("cmd.start", c.spanID, c.parentSpanID, c.task, map[string]any{
@@ -265,14 +268,17 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 	c.mu.Unlock()
 	if c.ctrl.recorder != nil && !c.ctrl.dryRun {
 		if code, completed := exitCodeOf(err); completed {
-			var out, errout string
+			var out, errout, combined string
 			if c.recOut != nil {
 				out = c.recOut.String()
 			}
 			if c.recErr != nil {
 				errout = c.recErr.String()
 			}
-			c.ctrl.noteRecordError(c.ctrl.recorder.Record(c, out, errout, code))
+			if c.recCombined != nil {
+				combined = c.recCombined.String()
+			}
+			c.ctrl.noteRecordError(c.ctrl.recorder.Record(c, out, errout, combined, code))
 		}
 	}
 	if c.outW != nil {
@@ -285,10 +291,10 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		stderrBytes = c.errW.byteCount()
 	}
 	if c.recOut != nil {
-		stdoutBytes = int64(len(c.recOut.String()))
+		stdoutBytes = c.recOut.Len()
 	}
 	if c.recErr != nil {
-		stderrBytes = int64(len(c.recErr.String()))
+		stderrBytes = c.recErr.Len()
 	}
 	status := "ok"
 	cancelled := c.cancelled()
@@ -338,8 +344,8 @@ func (c *observedCmd) lookupReplay() error {
 	}
 	c.replay = &rec
 	c.replayErr = replayCommandError(rec)
-	c.recOut = &syncBuffer{}
-	c.recErr = &syncBuffer{}
+	c.recOut = newSyncBuffer(true)
+	c.recErr = newSyncBuffer(true)
 	_, _ = c.recOut.Write([]byte(rec.Stdout))
 	_, _ = c.recErr.Write([]byte(rec.Stderr))
 	return nil
@@ -505,15 +511,21 @@ func (c *observedCmd) CombinedOutput() ([]byte, error) {
 		}
 		c.writeReplayOutput(false)
 		c.emitEnd(c.replayErr, 0)
+		if c.replay.Combined != "" {
+			return []byte(c.replay.Combined), c.replayErr
+		}
 		return []byte(c.replay.Stdout + c.replay.Stderr), c.replayErr
 	}
 	cmd := c.prepare()
-	var out bytes.Buffer
-	cmd.Stdout = captureWriter(&out, c.recOut)
-	cmd.Stderr = captureWriter(&out, c.recErr)
+	out := newSyncBuffer(true)
+	c.recCombined = newSyncBuffer(c.ctrl.recorder != nil)
+	mu := &sync.Mutex{}
+	cmd.Stdout = &lockedMultiWriter{mu: mu, writers: []io.Writer{c.recCombined, c.recOut, out}}
+	cmd.Stderr = &lockedMultiWriter{mu: mu, writers: []io.Writer{c.recCombined, c.recErr, out}}
 	err := cmd.Run()
-	c.emitEnd(err, int64(out.Len()))
-	return out.Bytes(), exitErr(err, strings.Join(c.Args, " "))
+	combined := out.String()
+	c.emitEnd(err, int64(len(combined)))
+	return []byte(combined), exitErr(err, strings.Join(c.Args, " "))
 }
 
 func (c *observedCmd) String() string        { return strings.Join(c.Args, " ") }

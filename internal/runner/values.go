@@ -41,7 +41,12 @@ func strOf(v runtime.Value) string {
 	case bool:
 		return strconv.FormatBool(x)
 	case *runtime.GoValue:
+		if nested, ok := x.V.(runtime.Value); ok {
+			return strOf(nested)
+		}
 		return fmt.Sprint(x.V)
+	case runtime.Nil, *runtime.TypedNil, *runtime.IfaceNil:
+		return "<nil>"
 	default:
 		return fmt.Sprint(x)
 	}
