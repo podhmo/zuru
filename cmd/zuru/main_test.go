@@ -1418,3 +1418,81 @@ func Default() error {
 		}
 	}
 }
+
+func TestInitCreatesTaskfileAndRefusesOverwrite(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nested", "Taskfile.go")
+	code, events := runCLI(t, "init", "-f", path)
+	if code != 0 {
+		t.Fatalf("init exit code = %d: %#v", code, events)
+	}
+	src, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "//go:build task") || !strings.Contains(string(src), "func Default() error") {
+		t.Fatalf("generated Taskfile mismatch: %s", src)
+	}
+	results := eventsOfType(events, "init.result")
+	if len(results) != 1 || results[0].Data["status"] != "created" {
+		t.Fatalf("init events mismatch: %#v", results)
+	}
+
+	code, events = runCLI(t, "init", "-f", path)
+	if code != 2 {
+		t.Fatalf("overwrite exit code = %d, want 2", code)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "usage" {
+		t.Fatalf("overwrite error mismatch: %#v", errs)
+	}
+}
+
+func TestDoctorReportsToolingGuidance(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "Taskfile.go")
+	code, _ := runCLI(t, "init", "-f", path)
+	if code != 0 {
+		t.Fatalf("init exit code = %d", code)
+	}
+	code, events := runCLI(t, "doctor", "-f", path)
+	if code != 0 {
+		t.Fatalf("doctor exit code = %d: %#v", code, events)
+	}
+	checks := eventsOfType(events, "doctor.check")
+	byName := map[string]testEvent{}
+	for _, ev := range checks {
+		byName[ev.Data["check"].(string)] = ev
+	}
+	if byName["taskfile"].Data["status"] != "ok" || byName["build_tag"].Data["status"] != "ok" {
+		t.Fatalf("taskfile checks mismatch: %#v", checks)
+	}
+	if byName["module"].Data["status"] != "warn" || byName["zuru_dependency"].Data["status"] != "warn" {
+		t.Fatalf("module guidance mismatch: %#v", checks)
+	}
+	if _, ok := byName["named_file_smoke"]; !ok {
+		t.Fatalf("named file smoke check missing: %#v", checks)
+	}
+}
+
+func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
+	code, events := runCLI(t, "help")
+	if code != 0 {
+		t.Fatalf("help exit code = %d", code)
+	}
+	helps := eventsOfType(events, "help")
+	if len(helps) != 1 {
+		t.Fatalf("help events = %d", len(helps))
+	}
+	text := helps[0].Data["text"].(string)
+	for _, want := range []string{
+		"stdin and explicit env are stored only as digests",
+		"zuru run -f subdir/Taskfile.go",
+		"nested event forwarding into the parent event stream is not guaranteed",
+		"GOFLAGS=-tags=task",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("help lacks %q:\n%s", want, text)
+		}
+	}
+}
