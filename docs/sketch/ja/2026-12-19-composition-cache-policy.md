@@ -97,6 +97,6 @@ mtime ベースの `task.Target` は script が explicit に呼ぶ判定 helper 
 ## 残っていること
 
 - recursive zuru subprocess の delegation pattern を CLI help / docs に書く。`TODO.md` に追加する。
-- nested event forwarding protocol は unresolved の future work である。必要になったら parent/child span correlation の open question を新たに立てる。
+- nested event forwarding protocol は unresolved の future work である。open question `nested-zuru-event-forwarding` に残す。
 - `task.Target` は explicit mtime helper として実装するが、automatic cache は初期 scope に入れない。
 - 将来 cache を検討する場合は、input declaration、content hash、env/cwd dependency、tool version、fake replay との整合を別 experiment で検証する。

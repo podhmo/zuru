@@ -106,6 +106,6 @@ dry-run では package-level mutator を skipped effect として event に出�
 
 ## 残っていること
 
-- `os.File` returned handle 経由の write/truncate/sync、file descriptor 経由の mutation、host-internal source package の mutation coverage は unresolved である。必要になった場合は upstream/facade design の open question を新たに立てる。
+- `os.File` returned handle 経由の write/truncate/sync、file descriptor 経由の mutation、host-internal source package の mutation coverage は unresolved である。open question `file-handle-effect-coverage` に残す。
 - dry-run で `Create` / `OpenFile` のような returned-handle API をどう扱うかは implementation task 側で conservative fallback を決める必要がある。
 - `effect boundary` / `dry-run` TODO に selected coverage と coverage marker の方針を反映する。

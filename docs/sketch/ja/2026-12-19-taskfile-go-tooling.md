@@ -118,5 +118,5 @@ gopls v0.25.0 では、default では build constraint で除外された Taskfi
 ## 残っていること
 
 - `zuru doctor` / `zuru init` で module、zuru dependency、build tag、named-file smoke check の状態を案内する。`TODO.md` に追加する。
-- Taskfile 内で test helper を書く場合の推奨 layout は未確定である。`-tags task` を使う repo-local test と、zuru の replay test をどう分けるかは実装後に整理する。
+- Taskfile 内で test helper を書く場合の推奨 layout は未確定である。`-tags task` を使う repo-local test と、zuru の replay test をどう分けるかは open question `taskfile-test-layout` に残す。
 - editor ごとの設定例は必要になった時点で docs に書く。design には `-tags task` / `GOFLAGS=-tags=task` の contract だけを残す。

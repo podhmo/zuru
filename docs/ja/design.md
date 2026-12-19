@@ -488,7 +488,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - `exec.Cmd` 互換 proxy は public field と method surface が広い。初期版は task runner で使われる主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdout`, `Stderr`, `Stdin`) に限定し、未対応 member は silent fallback せず error にする。
 - minigo の host value reflection で不足が見つかった場合、zuru 内に複雑な workaround を置かず、minigo upstream の課題として分離する。
 - load trace の raw resolver event は host-internal source load (`io/fs` など) を含み、host-bound import を含まない。classification heuristic が不十分な場合は zuru 内で曖昧さを隠さず、minigo upstream の tracing hook を検討する。
-- record fixture は captured stdout/stderr を保存するため secret を残しやすい。通常 output とは分離するが、redaction/retention policy は open question とする。
+- record fixture は captured stdout/stderr を verbatim で保存するため secret を残しやすい。zuru は fixture を sensitive artifact として扱い、stdin/env は canonical digest に留めるが、commit 前の review/sanitize は利用者の責務とする。
 
 ## 19. 設計上の確定事項
 
