@@ -125,16 +125,16 @@ func Lint() error {
 }
 ```
 
-task として認める shape は example と同じく次に限定する。
+task として認める shape は次に限定する。
 
 - exported top-level function
-- 引数は 0個以上、すべて `string`
+- 引数は 0個以上。初期の typed contract では `string`、`bool`、`int`、`[]string`、および variadic `...string` を扱う
 - 返り値はなし、または `error` 1つ
 - doc comment の先頭行を list の説明に使う
 
-generic function、method、非 exported function、string 以外の引数、error 以外の返り値は task にしない。helper function としては自由に使える。
+generic function、method、非 exported function、上記以外の引数、error 以外の返り値は task にしない。helper function としては自由に使える。
 
-初期版では invocation 側の task 引数も string のまま扱う。structured parameter や JSON value を typed argument に decode する仕組みは、minigo の marshalling 境界を確認してから別途設計する。
+minigo は CLI string を `int` や `bool` に暗黙変換しない。zuru は static signature を読み、positional string の parse または canonical JSON value から host 側で typed value を作って `RunFiles` / `Call` に渡す。foundation では従来通り string params から実装し、typed conversion は同じ contract の拡張として後続で実装する。検証は [task args と error taxonomy の検証](../sketch/ja/2026-12-19-task-invocation-errors.md) に記録した。
 
 ### 6.1 file loading scope
 
@@ -152,9 +152,9 @@ zuru は example の `LoadDirScope` ベースの sibling 自動取り込みを�
 
 `list` も `run` も同じ file set を使う。`list` は minigo で実行せず file set を parse して task shape を抽出し、`run` は同じ file set を minigo に渡す。
 
-実行そのものは Go module を要求しない。`github.com/podhmo/zuru/task` は host binding が shadow するため、module-less directory の Taskfile でも実行できる。一方、editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。初期版は execution を優先し、editor support の導線 (`zuru init` / `doctor`) は後続課題とする。
+実行そのものは Go module を要求しない。`github.com/podhmo/zuru/task` は host binding が shadow するため、module-less directory の Taskfile でも実行できる。一方、editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。`//go:build task` 付き file は通常の `go test` / `go build` / gopls diagnostics から外れるため、whole-package check には `-tags task` または `GOFLAGS=-tags=task` を使う。root Taskfile は application package と namespace を共有し、helper name collision は `-tags task` の type-check で見える。初期版は execution を優先し、editor support の導線 (`zuru init` / `doctor`) は後続課題とする。
 
-explicit file set の検証は [file loading scope の比較](../sketch/ja/2026-12-19-file-loading-scope.md) に記録した。
+explicit file set の検証は [file loading scope の比較](../sketch/ja/2026-12-19-file-loading-scope.md)、Go tooling UX の検証は [Taskfile の Go tooling UX の検証](../sketch/ja/2026-12-19-taskfile-go-tooling.md) に記録した。
 
 ### 6.2 load trace
 
@@ -163,25 +163,25 @@ zuru は loading scope を invocation だけで推測させず、logical load tr
 - `load.entry` を task 実行前に出す。`data.files` は CLI `-f` で確定した entry file set、`data.declared_imports` は file ごとの static import scan、`data.mode` は `explicit-file-set` とする
 - `load.package` を source package が materialize された時点で出す。`data` には requested import path、resolved import path、from dir、files、resolver operation、origin を入れる
 - single file の `RunFiles` が `LocateDir`、multi file が `LocateFiles` という minigo 上の差は zuru 側で正規化し、利用者には同じ `load.entry` semantics で見せる
-- host-bound import (`fmt` など) は source resolver に現れない。declared imports 側で `resolution: host-bound` と分類できる範囲は分類する
-- host binding の内部都合で source interpretation される package (`io/fs` など) は user import ではないが実際には load される。隠さず、`origin: host-internal` または `unknown` として区別する。ただし origin は最初の load trigger であり、cache 済み package を user import が後から利用しても新しい `load.package` は出ない。usage 判定は declared imports と join する
+- host-bound import (`fmt` など) は source resolver に現れない。`Engine.BoundPackages()` と join し、declared imports 側で `resolution: host-bound` と exact に分類する
+- host binding の内部都合で source interpretation される package (`io/fs` など) は user import ではないが実際には load される。隠さず、`origin: host-internal` / `user-source` / `ambiguous` として区別する。user import closure にもある package が host-internal use によって先に materialize された場合は exact attribution ができないため `ambiguous` にする。cache 済み package を user import が後から利用しても新しい `load.package` は出ない。usage 判定は declared imports と join する
 - unused function の中だけで使われる import は lazy materialization されないことがある。`load.package` は実際に load されたものだけを示し、potential dependency は static import scan 側で見る
 - `load.package` は初期版では run-level event とし、task attribution を保証しない。lazy import は任意の task goroutine から起動され得る一方、minigo v0.1.0 の import loader は caller context を伝えないため、trigger task を確実には復元できない
 - package initialization 自体は抑制しない。listed file の `init` は Go と同じく実行される。minigo には `WithInitMode` / `LazyInit` があるが、これは inspection/tool 向けで、通常 `run` に使うと uninitialized package state を観測し得る。zuru の `run` は `GoCompatibleInit` を使う。init start/end の厳密な trace は minigo public API に hook がないため、初期 scope には入れない
 
 `LoadDirScope` は entry file selection が resolver を通らないため、wrapper resolver では entry scope の load trace を作れない。成功後の `pkg.GoFiles` は読めるが、parse/index error 時には失われる。これも zuru が automatic sibling loading を採らない理由である。
 
-load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trace.md)、`InitMode` の検証は [minigo InitMode の検証](../sketch/ja/2026-12-19-init-mode.md) に記録した。
+load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trace.md)、host/user/internal 分類の検証は [logical load trace の host/user/internal 分類の検証](../sketch/ja/2026-12-19-load-classification.md)、`InitMode` の検証は [minigo InitMode の検証](../sketch/ja/2026-12-19-init-mode.md) に記録した。
 
 ### 6.3 subdirectory task
 
-subdirectory task の扱いは目的別に分ける。検証は [subdirectory task の呼び方](../sketch/ja/2026-12-19-subdirectory-tasks.md) に記録した。
+subdirectory task の扱いは目的別に分ける。検証は [subdirectory task の呼び方](../sketch/ja/2026-12-19-subdirectory-tasks.md)、composition policy の整理は [composition model と cache policy の整理](../sketch/ja/2026-12-19-composition-cache-policy.md) に記録した。
 
 - reusable logic は same-module subpackage として普通に Go import する。これは task composition ではなく code reuse として扱う
 - independent な subdirectory task set は `zuru run -f subdir/Taskfile.go` で直接実行できるようにする。cwd と module context は subdir 側に anchor する
-- root task から subdirectory task へ delegate する必要がある場合、初期実装では recursive zuru subprocess を escape hatch として document する。nested module を跨いでも engine context の誤用が起きないが、正式な composition model は open question に残す
+- root task から subdirectory task へ delegate する必要がある場合、初期の正式 composition model は recursive zuru subprocess とする。nested module を跨いでも engine context の誤用が起きない。child zuru の JSONL は parent から command output text に見えるため、agent は二段階 decode できるが、nested event forwarding は保証しない
 - cross-directory file list で root と subdirectory を1つの package にすることはしない。minigo/Go の file-list rule に反する
-- in-process namespace API は event span、cancellation、dedup を統合できる可能性があるが、module boundary と engine lifecycle の設計が必要なので open question とする
+- in-process namespace API は初期 scope に入れない。event span、cancellation、dedup を統合できる可能性はあるが、module boundary、engine lifecycle、task identity、run-scoped binding の設計を必要とするため、recursive subprocess で不足が具体化してから再検討する
 
 nested module 内の import を持たない named file は root engine でも実行できることがあるが、import resolution は root module context に固定される。zuru はこの partial success を利用せず、nested module では engine を作り直す。
 
@@ -204,6 +204,8 @@ nested module 内の import を持たない named file は root engine でも実
 | `task.Log(args ...any)` | structured log event を出す |
 | `task.Env(name string)` | environment variable を読む |
 
+`task.Target` は script が explicit に呼ぶ mtime helper であり、zuru が task body を自動で省略する cache ではない。output cache や content-hash based invalidation は zuru の core value に入れない。correct cache には input declaration、env/cwd dependency、tool version、partial write、fake replay との整合が必要であり、observability contract が安定する前に入れると「何が実行されなかったか」の説明が難しくなる。cache policy の整理は [composition model と cache policy の整理](../sketch/ja/2026-12-19-composition-cache-policy.md) に記録した。
+
 `task.Output` で capture された stdout は、外部へ出た output ではないので通常は event 化しない。byte 数、exit status、stderr は `cmd.end` / `cmd.stderr` で観測できる。ただし explicit な command record fixture には stdout/stderr/exit code を保存する。これは script の control flow を replay するために必要で、通常 output への自動露出とは分ける (§13)。
 
 ## 8. CLI
@@ -214,14 +216,16 @@ nested module 内の import を持たない named file は root engine でも実
 zuru list [-f Taskfile.go ...]
 zuru run [-f Taskfile.go ...] [--dry-run] [Task ...]
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
+zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod","dry_run":true}}'
 zuru version
 zuru help
 ```
 
 - default Taskfile は `./Taskfile.go`。複数 file を読む場合は `-f` を繰り返す
 - task 省略時は `Default`
-- positional task は example 互換の `Name:arg1,arg2` も受理する
-- canonical な structured invocation は repeated `--task-json` とする。comma を含む引数や空白を含む引数はこちらを使う
+- positional task は example 互換の `Name:arg1,arg2` も受理する。positional args は declaration order に対応し、string 以外の scalar param では static type に従って zuru が parse する。variadic `...string` は trailing positional args に対応する
+- canonical な structured invocation は repeated `--task-json` とする。comma・空白・JSON array・bool/int を確実に渡す場合はこちらを使う。`args` array は declaration order、`params` object は Go parameter name に対応する。両方の同時指定、unknown/missing/duplicate param、conversion failure は usage error にする
+- Go には default argument がないため、zuru は default value や暗黙 zero value 補完をしない。required param の省略は常に usage error にする
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
 - `zuru help` / `--help` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる
 
@@ -232,11 +236,12 @@ zuru help
 | code | 意味 |
 | ---: | --- |
 | 0 | 成功 |
-| 1 | Taskfile load、task execution、dependency、command の失敗 |
-| 2 | CLI usage error |
+| 1 | Taskfile load、task execution、dependency、command、effect、replay の失敗 |
+| 2 | CLI usage error。unknown/missing/duplicate task argument と argument conversion failure を含む |
+| 3 | zuru internal error / invariant violation |
 | 130 | SIGINT などによる cancellation |
 
-usage error でも stdout に `error` event と `run.end` event を出した上で 2 を返す。panic 相当の internal error は可能な限り `error` event に変換するが、runtime panic まで保証対象にはしない。
+usage error でも stdout に `error` event と `run.end` event を出した上で 2 を返す。panic 相当の internal error は可能な限り `error` event に変換するが、runtime panic まで保証対象にはしない。cancellation の分類は minigo v0.1.0 の error が `context.Canceled` を wrap しないため、返された error だけでなく runner が渡した context と signal state を見て行う。
 
 ## 9. JSONL event stream
 
@@ -299,7 +304,13 @@ error は文字列だけでなく object にする。
 {"kind":"command","message":"exit status 1","operation":"go test ./...","cause":"exit status 1"}
 ```
 
-`kind` の初期値は `usage`、`load`、`task`、`dependency`、`command`、`effect`、`cancelled`、`internal`。Go の concrete error type は安定 API にしない。agent は `kind` と lifecycle status を見て分岐し、`message` は表示用として扱う。
+runtime trap の場合は `trap_code` を追加する。
+
+```json
+{"kind":"trap","message":"runtime trap: undefined: helper","trap_code":"MG-UNDEF"}
+```
+
+`kind` の初期値は `usage`、`load`、`trap`、`panic`、`task`、`dependency`、`command`、`effect`、`replay`、`cancelled`、`internal`。Go の concrete error type は安定 API にしない。agent は `kind`、必要に応じて `trap_code` と lifecycle status を見て分岐し、`message` は表示用として扱う。task が return した non-nil error は `task`、unrecovered script panic は `panic`、minigo の `*runtime.Trap` は `trap` にする。
 
 ### 9.4 output chunking
 
@@ -339,7 +350,7 @@ stderr facade は minigo internal の stdout facade を真似て、`*os.File` �
 
 observed command は `*exec.Cmd` 互換の見た目を持つ host object として実装する。fixture では `Run` / `Output` / `Start` / `Wait`、`Dir` / `Env` / `Stdout` / `Stderr` field mutation、`CommandContext` replacement、`APIType` による `%T` 表示を確認した。一方、`Process` / `ProcessState` / pipe API / in-flight cancellation / platform-specific fields は未検証なので、初期版は対応 surface を明示し、未対応 member は silent fallback せず error にする。minigo 側の不足があれば zuru 側で無理に workaround せず、必要な upstream change として分ける。
 
-file mutation には central hook がない。selected package-level mutator (`os.WriteFile` / `Mkdir` / `Create` / `Rename` / `Remove`) と constructor が返す file facade は event 化できるが、patch していない `os.OpenFile` のような mutator は silent に bypass される。したがって zuru は filesystem effect の全量 capture を保証しない。dry-run/trace mode で観測する mutator set を明示し、coverage policy は open question `file-effect-coverage-policy` で決める。
+file mutation には central hook がない。初期 zuru は high-value mutator の explicit coverage に留め、全量保証のための minigo upstream hook / complete facade layer は foundation の blocker にしない。対象は package-level filesystem mutator (`Chmod`, `Create`, `CreateTemp`, `Link`, `Mkdir`, `MkdirAll`, `MkdirTemp`, `OpenFile`, `Remove`, `RemoveAll`, `Rename`, `Symlink`, `Truncate`, `WriteFile`) と environment/process-state mutator (`Chdir`, `Clearenv`, `Setenv`, `Unsetenv`) を優先する。patch した package-level API は source-interpreted package 経由でも観測できるが、patch していない API、`OpenFile` / `Create` が返す file handle の method call、host-internal code、subprocess 内部の mutation は coverage 外である。event/data/docs に selected coverage であることを出し、filesystem mutation の全量 capture を保証しない。検証は [file effect coverage policy の検証](../sketch/ja/2026-12-19-file-effect-coverage.md) に記録した。
 
 保証範囲は次の通り。
 
@@ -395,12 +406,13 @@ dry-run も通常 run と同じ JSONL schema を使う。人間向けの `echo c
 - 実行しない command/effect は `cmd.end` / `effect.end` に `status:"skipped"` を出す
 - file read、control flow、`task.Target` は実際に実行し、現在の filesystem state に基づく分岐を観測できるようにする
 - `task.Output` のように実行しないと値を返せないものは空文字を返す。このため output に依存する分岐は real run と違い得ることを contract に書く
+- file mutation の dry-run coverage は selected package-level mutator に限る。`Create` / `OpenFile` のように returned file handle を後続処理が使う API は、型互換な fake handle を安全に返せないため、初期版では unsupported / conservative fallback にし、skipped effect を成功したかのように見せない
 
 direct `os/exec` も observed command が dry-run mode を理解するため、Taskfile が `task.*` helper を使わず `exec.Command` を直接使っても planned command は event に残る。
 
 ## 13. command trace / fake replay
 
-zuru は command fake を外部 wrapper や PATH hack ではなく command execution layer に埋め込む。目的は、実コマンドなしで task の結合結果や output-dependent branch を test できるようにすることである。検証は [command fake/spy/trace の検証](../sketch/ja/2026-12-19-command-fake-trace.md) に記録した。
+zuru は command fake を外部 wrapper や PATH hack ではなく command execution layer に埋め込む。目的は、実コマンドなしで task の結合結果や output-dependent branch を test できるようにすることである。検証は [command fake/spy/trace の検証](../sketch/ja/2026-12-19-command-fake-trace.md) と [parallel command replay key と secret policy の検証](../sketch/ja/2026-12-19-parallel-command-replay-key.md) に記録した。
 
 CLI shape は次を基本形とする。
 
@@ -409,14 +421,16 @@ zuru run --record-commands trace.jsonl Build
 zuru run --replay-commands trace.jsonl Build
 ```
 
-- `--record-commands` は実コマンドを実行しつつ、argv、dir、stdout、stderr、exit code を versioned JSONL fixture に書く
+- `--record-commands` は実コマンドを実行しつつ、argv、dir、stdout、stderr、exit code、key material を versioned JSONL fixture に書く
 - `--replay-commands` は実コマンドを実行せず、fixture の stdout/stderr/exit code を返す
 - `task.*` helper と direct `os/exec` の両方を同じ controller に接続する
 - fixture に無い command は command failure ではなく test infrastructure failure なので strict error にする
 - `--dry-run` とは別機能である。dry-run は effect を実行しないことを示し、replay は過去の実行結果で control flow を再現する
-- captured stdout は通常の external output event には出さないが、record fixture には保存する。secret/redaction policy は open question とする
+- captured stdout/stderr は control flow replay に必要なので fixture には verbatim で保存する。通常の external output event には出さない
+- record fixture は sensitive artifact と見なす。自動 redaction を保証せず、commit する場合は利用者が review/sanitize する
+- stdin と explicit env は値ではなく canonical digest を key material として保存する。inherited environment は全量保存しない
 
-並列実行時の replay key は未確定である。初期実験では argv+dir+occurrence で足りたが、同一 key の並行 command が異なる output を持つ場合は stdin/env/explicit label を含む設計が必要になる。
+並列実行時の replay key は canonical argv、normalized dir、stdin digest、explicit env digest、per-key occurrence counter から作る。argv+dir+occurrence だけでは same-argv parallel command の logical identity が入れ替わることを実験で確認した。argv/dir/stdin/env が完全に同じ並列 command が異なる output を返す場合、初期版は deterministic replay の対象外とする。explicit fake label は direct `os/exec` と Go source 互換の surface が重いため初期 scope に入れない。
 
 ## 14. cancellation と timeout
 
@@ -441,15 +455,18 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - JSONL contract test: stdout の全行が JSON object として decode でき、共通 field を持つ
 - list test: task discovery、doc comment、params、非 task helper の除外
 - run test: explicit task、引数、error propagation、複数 task
+- task args test: positional order、type-directed scalar parse、variadic string、`--task-json` の `args` / `params`、missing/unknown/duplicate/conversion error
+- error taxonomy test: parse/load error、trap code、panic、task error return、cancellation が error object kind と exit status に写像される
 - dependency test: dedup、parallel/serial、cycle が deadlock せず error になる
 - output capture test: `fmt.Println`、`os.Stdout`、`task.Log`、`task.Run`、direct `exec.Command`
-- dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る
+- dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る。coverage 外の returned-handle mutation を成功したかのように見せない
 - cwd test: 相対 path が Taskfile directory に固定される
 - file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない
-- load trace test: entry file set、declared imports、materialized source package、host-internal load classification が event に出る
+- load trace test: entry file set、declared imports、materialized source package、host/internal/ambiguous load classification が event に出る
 - init mode test: `run` は GoCompatibleInit で package init を実行し、inspection/list は init を実行しない
 - module-less directory test: Go module を持たない directory でも実行できることを確認する
-- record/replay test: real command trace から captured output に依存する branch と結合結果を再現し、unmatched command が strict failure になる
+- tooling test: `-tags task` で zuru dependency missing と helper collision が type-check error になり、`zuru doctor` が module/tag/dependency の状態を説明する
+- record/replay test: real command trace から captured output に依存する branch と結合結果を再現し、unmatched command が strict failure になり、same-argv parallel command が env-aware key で区別される
 - cancellation test: interrupt 時に stream が `cancelled` で閉じる
 - engine/session lifecycle test: 1 invocation 内の複数 task が state を共有し、independent run が独立した engine/session state で isolate され、cancelled engine/session が retry に使われない
 
@@ -458,9 +475,9 @@ event schema は additive change を許し、既存 field の意味変更や削�
 ## 17. 実装の段階
 
 1. **foundation**: repository scaffold、go.mod、`cmd/zuru`、`internal/events`、最小 runner、`task` stub package。`list` / `run` / structured lifecycle event / logical load trace。
-2. **effect boundary**: script output capture、`task.Sh` / `Run` / `Output`、direct `os/exec` interception、command output events、embedded command controller。
+2. **effect boundary**: script output capture、`task.Sh` / `Run` / `Output`、direct `os/exec` interception、command output events、embedded command controller、selected `os` mutator coverage。
 3. **dependency runtime**: `Deps` / `SerialDeps` / `F`、dedup、cycle、dependency graph events。
-4. **dry-run**: os mutator と observed command の dry-run。同じ schema で skipped status を出す。
+4. **dry-run**: selected os mutator と observed command の dry-run。同じ schema で skipped status を出し、coverage 外の returned-handle API は conservative fallback にする。
 5. **hardening**: cancellation、structured error、module-less execution、version metadata、command record/replay、integration tests。
 6. **later**: in-process namespace API、`zuru init` / `doctor`、typed task args、up-to-date 判定の強化。
 
@@ -471,7 +488,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - `exec.Cmd` 互換 proxy は public field と method surface が広い。初期版は task runner で使われる主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdout`, `Stderr`, `Stdin`) に限定し、未対応 member は silent fallback せず error にする。
 - minigo の host value reflection で不足が見つかった場合、zuru 内に複雑な workaround を置かず、minigo upstream の課題として分離する。
 - load trace の raw resolver event は host-internal source load (`io/fs` など) を含み、host-bound import を含まない。classification heuristic が不十分な場合は zuru 内で曖昧さを隠さず、minigo upstream の tracing hook を検討する。
-- record fixture は captured stdout/stderr を保存するため secret を残しやすい。通常 output とは分離するが、redaction/retention policy は open question とする。
+- record fixture は captured stdout/stderr を verbatim で保存するため secret を残しやすい。zuru は fixture を sensitive artifact として扱い、stdin/env は canonical digest に留めるが、commit 前の review/sanitize は利用者の責務とする。
 
 ## 19. 設計上の確定事項
 
