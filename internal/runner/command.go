@@ -192,8 +192,8 @@ func (c *observedCmd) prepare() *exec.Cmd {
 	cmd.Dir = c.ctrl.resolveDir(c.Dir)
 	cmd.Env = c.Env
 	cmd.Stdin = c.Stdin
-	c.recOut = &syncBuffer{}
-	c.recErr = &syncBuffer{}
+	c.recOut = newSyncBuffer(c.ctrl.recorder != nil)
+	c.recErr = newSyncBuffer(c.ctrl.recorder != nil)
 	cmd.Stdout = captureWriter(c.wrapStream(c.Stdout, "stdout"), c.recOut)
 	cmd.Stderr = captureWriter(c.wrapStream(c.Stderr, "stderr"), c.recErr)
 	return cmd
@@ -291,10 +291,10 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		stderrBytes = c.errW.byteCount()
 	}
 	if c.recOut != nil {
-		stdoutBytes = int64(len(c.recOut.String()))
+		stdoutBytes = c.recOut.Len()
 	}
 	if c.recErr != nil {
-		stderrBytes = int64(len(c.recErr.String()))
+		stderrBytes = c.recErr.Len()
 	}
 	status := "ok"
 	cancelled := c.cancelled()
@@ -344,8 +344,8 @@ func (c *observedCmd) lookupReplay() error {
 	}
 	c.replay = &rec
 	c.replayErr = replayCommandError(rec)
-	c.recOut = &syncBuffer{}
-	c.recErr = &syncBuffer{}
+	c.recOut = newSyncBuffer(true)
+	c.recErr = newSyncBuffer(true)
 	_, _ = c.recOut.Write([]byte(rec.Stdout))
 	_, _ = c.recErr.Write([]byte(rec.Stderr))
 	return nil
@@ -517,13 +517,15 @@ func (c *observedCmd) CombinedOutput() ([]byte, error) {
 		return []byte(c.replay.Stdout + c.replay.Stderr), c.replayErr
 	}
 	cmd := c.prepare()
-	var out bytes.Buffer
-	c.recCombined = &syncBuffer{}
-	cmd.Stdout = io.MultiWriter(c.recCombined, c.recOut, &out)
-	cmd.Stderr = io.MultiWriter(c.recCombined, c.recErr, &out)
+	out := newSyncBuffer(true)
+	c.recCombined = newSyncBuffer(c.ctrl.recorder != nil)
+	mu := &sync.Mutex{}
+	cmd.Stdout = &lockedMultiWriter{mu: mu, writers: []io.Writer{c.recCombined, c.recOut, out}}
+	cmd.Stderr = &lockedMultiWriter{mu: mu, writers: []io.Writer{c.recCombined, c.recErr, out}}
 	err := cmd.Run()
-	c.emitEnd(err, int64(out.Len()))
-	return out.Bytes(), exitErr(err, strings.Join(c.Args, " "))
+	combined := out.String()
+	c.emitEnd(err, int64(len(combined)))
+	return []byte(combined), exitErr(err, strings.Join(c.Args, " "))
 }
 
 func (c *observedCmd) String() string        { return strings.Join(c.Args, " ") }

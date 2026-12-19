@@ -146,20 +146,52 @@ func replayCommandError(rec recordedCommand) error {
 }
 
 type syncBuffer struct {
-	mu  sync.Mutex
-	buf bytes.Buffer
+	mu    sync.Mutex
+	buf   bytes.Buffer
+	bytes int64
+	keep  bool
+}
+
+func newSyncBuffer(keep bool) *syncBuffer {
+	return &syncBuffer{keep: keep}
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.buf.Write(p)
+	b.bytes += int64(len(p))
+	if b.keep {
+		return b.buf.Write(p)
+	}
+	return len(p), nil
+}
+
+func (b *syncBuffer) Len() int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.bytes
 }
 
 func (b *syncBuffer) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.buf.String()
+}
+
+type lockedMultiWriter struct {
+	mu      *sync.Mutex
+	writers []io.Writer
+}
+
+func (w *lockedMultiWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for _, dst := range w.writers {
+		if _, err := dst.Write(p); err != nil {
+			return 0, err
+		}
+	}
+	return len(p), nil
 }
 
 func captureWriter(w io.Writer, capture *syncBuffer) io.Writer {
