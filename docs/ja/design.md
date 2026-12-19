@@ -1,7 +1,9 @@
-# zuru 設計
+# zuru 設計 (draft)
 
 status: draft
 created: 2026-12-19
+
+この文書は draft であり、確定していない設計論点は [open questions](open-questions.md) に分離する。実装着手前に、そこに残る論点ごとに `experiments/` と `docs/sketch/ja/` で検証を行う。
 
 ## 1. 目的
 
