@@ -45,6 +45,16 @@ created: 2026-12-19
 - host intrinsic が script value を人間向け文字列にするときの nil representation は guide か API doc に例があるとよい。`nil` は Go nil interface ではなく `runtime.Nil` / `TypedNil` / `IfaceNil` として届くため、単に `fmt.Sprint` すると `{}` や pointer 風 object になる。
 - facade/proxy host object (`*os.File` や `*exec.Cmd` に見せる object) の最小パターンは output interception experiment にあるが、embedding guide から辿れると次回の実装が速い。特に `APIType`、embedded field、`UnwrapHost` の役割は参照先が欲しい。
 
+## upstream feedback issues
+
+zuru implementation で必要になった minigo 側の機能は次の issue に分けた。
+
+- [minigo#1566](https://github.com/podhmo/minigo/issues/1566): builtin `print` / `println` が `WithOutput` に capture されない既存 issue
+- [minigo#1567](https://github.com/podhmo/minigo/issues/1567): engine-controlled stderr output
+- [minigo#1568](https://github.com/podhmo/minigo/issues/1568): captured script output の execution identity / task attribution
+- [minigo#1569](https://github.com/podhmo/minigo/issues/1569): logical package load / initialization tracing hook
+- [minigo#1570](https://github.com/podhmo/minigo/issues/1570): filesystem effect interception hook
+
 ## 解釈
 
 prototype としては design の主線は一通り動く状態に入った。残りは「さらに互換 surface を広げる」よりも、minigo upstream の output/package hook、replay key policy、filesystem effect coverage policy を先に設計した方がよい。これらを zuru 側 workaround で埋めると、agent-first contract より Go compatibility の partial emulation が増えて保守点が不明確になるためである。
