@@ -409,7 +409,7 @@ direct `os/exec` も observed command が dry-run mode を理解するため、T
 
 ## 13. command trace / fake replay
 
-zuru は command fake を外部 wrapper や PATH hack ではなく command execution layer に埋め込む。目的は、実コマンドなしで task の結合結果や output-dependent branch を test できるようにすることである。検証は [command fake/spy/trace の検証](../sketch/ja/2026-12-19-command-fake-trace.md) に記録した。
+zuru は command fake を外部 wrapper や PATH hack ではなく command execution layer に埋め込む。目的は、実コマンドなしで task の結合結果や output-dependent branch を test できるようにすることである。検証は [command fake/spy/trace の検証](../sketch/ja/2026-12-19-command-fake-trace.md) と [parallel command replay key と secret policy の検証](../sketch/ja/2026-12-19-parallel-command-replay-key.md) に記録した。
 
 CLI shape は次を基本形とする。
 
@@ -418,14 +418,16 @@ zuru run --record-commands trace.jsonl Build
 zuru run --replay-commands trace.jsonl Build
 ```
 
-- `--record-commands` は実コマンドを実行しつつ、argv、dir、stdout、stderr、exit code を versioned JSONL fixture に書く
+- `--record-commands` は実コマンドを実行しつつ、argv、dir、stdout、stderr、exit code、key material を versioned JSONL fixture に書く
 - `--replay-commands` は実コマンドを実行せず、fixture の stdout/stderr/exit code を返す
 - `task.*` helper と direct `os/exec` の両方を同じ controller に接続する
 - fixture に無い command は command failure ではなく test infrastructure failure なので strict error にする
 - `--dry-run` とは別機能である。dry-run は effect を実行しないことを示し、replay は過去の実行結果で control flow を再現する
-- captured stdout は通常の external output event には出さないが、record fixture には保存する。secret/redaction policy は open question とする
+- captured stdout/stderr は control flow replay に必要なので fixture には verbatim で保存する。通常の external output event には出さない
+- record fixture は sensitive artifact と見なす。自動 redaction を保証せず、commit する場合は利用者が review/sanitize する
+- stdin と explicit env は値ではなく canonical digest を key material として保存する。inherited environment は全量保存しない
 
-並列実行時の replay key は未確定である。初期実験では argv+dir+occurrence で足りたが、同一 key の並行 command が異なる output を持つ場合は stdin/env/explicit label を含む設計が必要になる。
+並列実行時の replay key は canonical argv、normalized dir、stdin digest、explicit env digest、per-key occurrence counter から作る。argv+dir+occurrence だけでは same-argv parallel command の logical identity が入れ替わることを実験で確認した。argv/dir/stdin/env が完全に同じ並列 command が異なる output を返す場合、初期版は deterministic replay の対象外とする。explicit fake label は direct `os/exec` と Go source 互換の surface が重いため初期 scope に入れない。
 
 ## 14. cancellation と timeout
 
@@ -460,7 +462,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - load trace test: entry file set、declared imports、materialized source package、host-internal load classification が event に出る
 - init mode test: `run` は GoCompatibleInit で package init を実行し、inspection/list は init を実行しない
 - module-less directory test: Go module を持たない directory でも実行できることを確認する
-- record/replay test: real command trace から captured output に依存する branch と結合結果を再現し、unmatched command が strict failure になる
+- record/replay test: real command trace から captured output に依存する branch と結合結果を再現し、unmatched command が strict failure になり、same-argv parallel command が env-aware key で区別される
 - cancellation test: interrupt 時に stream が `cancelled` で閉じる
 - engine/session lifecycle test: 1 invocation 内の複数 task が state を共有し、independent run が独立した engine/session state で isolate され、cancelled engine/session が retry に使われない
 
