@@ -125,16 +125,16 @@ func Lint() error {
 }
 ```
 
-task として認める shape は example と同じく次に限定する。
+task として認める shape は次に限定する。
 
 - exported top-level function
-- 引数は 0個以上、すべて `string`
+- 引数は 0個以上。初期の typed contract では `string`、`bool`、`int`、`[]string`、および variadic `...string` を扱う
 - 返り値はなし、または `error` 1つ
 - doc comment の先頭行を list の説明に使う
 
-generic function、method、非 exported function、string 以外の引数、error 以外の返り値は task にしない。helper function としては自由に使える。
+generic function、method、非 exported function、上記以外の引数、error 以外の返り値は task にしない。helper function としては自由に使える。
 
-初期版では invocation 側の task 引数も string のまま扱う。structured parameter や JSON value を typed argument に decode する仕組みは、minigo の marshalling 境界を確認してから別途設計する。
+minigo は CLI string を `int` や `bool` に暗黙変換しない。zuru は static signature を読み、positional string の parse または canonical JSON value から host 側で typed value を作って `RunFiles` / `Call` に渡す。foundation では従来通り string params から実装し、typed conversion は同じ contract の拡張として後続で実装する。検証は [task args と error taxonomy の検証](../sketch/ja/2026-12-19-task-invocation-errors.md) に記録した。
 
 ### 6.1 file loading scope
 
@@ -214,14 +214,16 @@ nested module 内の import を持たない named file は root engine でも実
 zuru list [-f Taskfile.go ...]
 zuru run [-f Taskfile.go ...] [--dry-run] [Task ...]
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
+zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod","dry_run":true}}'
 zuru version
 zuru help
 ```
 
 - default Taskfile は `./Taskfile.go`。複数 file を読む場合は `-f` を繰り返す
 - task 省略時は `Default`
-- positional task は example 互換の `Name:arg1,arg2` も受理する
-- canonical な structured invocation は repeated `--task-json` とする。comma を含む引数や空白を含む引数はこちらを使う
+- positional task は example 互換の `Name:arg1,arg2` も受理する。positional args は declaration order に対応し、string 以外の scalar param では static type に従って zuru が parse する。variadic `...string` は trailing positional args に対応する
+- canonical な structured invocation は repeated `--task-json` とする。comma・空白・JSON array・bool/int を確実に渡す場合はこちらを使う。`args` array は declaration order、`params` object は Go parameter name に対応する。両方の同時指定、unknown/missing/duplicate param、conversion failure は usage error にする
+- Go には default argument がないため、zuru は default value や暗黙 zero value 補完をしない。required param の省略は常に usage error にする
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
 - `zuru help` / `--help` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる
 
@@ -232,11 +234,12 @@ zuru help
 | code | 意味 |
 | ---: | --- |
 | 0 | 成功 |
-| 1 | Taskfile load、task execution、dependency、command の失敗 |
-| 2 | CLI usage error |
+| 1 | Taskfile load、task execution、dependency、command、effect、replay の失敗 |
+| 2 | CLI usage error。unknown/missing/duplicate task argument と argument conversion failure を含む |
+| 3 | zuru internal error / invariant violation |
 | 130 | SIGINT などによる cancellation |
 
-usage error でも stdout に `error` event と `run.end` event を出した上で 2 を返す。panic 相当の internal error は可能な限り `error` event に変換するが、runtime panic まで保証対象にはしない。
+usage error でも stdout に `error` event と `run.end` event を出した上で 2 を返す。panic 相当の internal error は可能な限り `error` event に変換するが、runtime panic まで保証対象にはしない。cancellation の分類は minigo v0.1.0 の error が `context.Canceled` を wrap しないため、返された error だけでなく runner が渡した context と signal state を見て行う。
 
 ## 9. JSONL event stream
 
@@ -299,7 +302,13 @@ error は文字列だけでなく object にする。
 {"kind":"command","message":"exit status 1","operation":"go test ./...","cause":"exit status 1"}
 ```
 
-`kind` の初期値は `usage`、`load`、`task`、`dependency`、`command`、`effect`、`cancelled`、`internal`。Go の concrete error type は安定 API にしない。agent は `kind` と lifecycle status を見て分岐し、`message` は表示用として扱う。
+runtime trap の場合は `trap_code` を追加する。
+
+```json
+{"kind":"trap","message":"runtime trap: undefined: helper","trap_code":"MG-UNDEF"}
+```
+
+`kind` の初期値は `usage`、`load`、`trap`、`panic`、`task`、`dependency`、`command`、`effect`、`replay`、`cancelled`、`internal`。Go の concrete error type は安定 API にしない。agent は `kind`、必要に応じて `trap_code` と lifecycle status を見て分岐し、`message` は表示用として扱う。task が return した non-nil error は `task`、unrecovered script panic は `panic`、minigo の `*runtime.Trap` は `trap` にする。
 
 ### 9.4 output chunking
 
@@ -441,6 +450,8 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - JSONL contract test: stdout の全行が JSON object として decode でき、共通 field を持つ
 - list test: task discovery、doc comment、params、非 task helper の除外
 - run test: explicit task、引数、error propagation、複数 task
+- task args test: positional order、type-directed scalar parse、variadic string、`--task-json` の `args` / `params`、missing/unknown/duplicate/conversion error
+- error taxonomy test: parse/load error、trap code、panic、task error return、cancellation が error object kind と exit status に写像される
 - dependency test: dedup、parallel/serial、cycle が deadlock せず error になる
 - output capture test: `fmt.Println`、`os.Stdout`、`task.Log`、`task.Run`、direct `exec.Command`
 - dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る
