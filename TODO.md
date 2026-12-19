@@ -15,6 +15,7 @@
 - [x] **task.Log の nil rendering を修正する** — typed nil error が pointer 風 object、untyped nil が `{}` になっていた。`runtime.Nil` / `TypedNil` / `IfaceNil` を Go と同じく `<nil>` として render する。
 - [x] **cancellation を実装する** — SIGINT/SIGTERM を run cancellation に変換し、observed command は zuru context と script context のどちらの cancel でも終了する。cancelled でも `cmd.end` / `task.end` / `run.end` を `cancelled` status で閉じる。
 - [x] **command record/replay を実装する** — `--record-commands` は argv/dir/stdout/stderr/exit code を versioned JSONL fixture に書き、`--replay-commands` は argv+dir+occurrence で返す。fixture に無い command は `kind:"replay"` の strict error にする。parallel same-key ordering、stdin/env key、redaction policy は open question のまま。
+- [ ] **CombinedOutput replay の byte ordering を正確にする** — 現在の fixture は stdout/stderr を別 field に保存し、replay では stdout+stderr の順に連結する。交互出力を再現するには capture mode または combined byte stream を trace schema に追加する。
 - [x] **command fake/spy/trace の実現方式を検証する** — zuru の command execution layer に fake を埋め込み、record した trace で script の結合結果を replay できるか実験する。結果は `experiments/command-fake-trace/` と `docs/sketch/ja/` に残す。
 - [x] **subdirectory task の呼び方を調査する** — minigo の file/package loading で何ができるかを整理し、subdirectory 側 task を呼ぶ方式の候補と弊害を比較する。結果は `experiments/` と `docs/sketch/ja/` に残す。
-- [ ] **minigo-agent-guide skill の feedback を集める** — zuru 開発で guide skill を使いながら、不足や誤りを upstream への feedback として記録する。CLI と skill の導入は [PR #4](https://github.com/podhmo/zuru/pull/4) で済。
+- [x] **minigo-agent-guide skill の feedback を集める** — zuru 開発で guide skill を使いながら、不足や誤りを upstream への feedback として記録する。CLI と skill の導入は [PR #4](https://github.com/podhmo/zuru/pull/4) で済。feedback は [zuru prototype implementation report](docs/sketch/ja/2026-12-19-zuru-implementation.md)。
