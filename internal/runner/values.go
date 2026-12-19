@@ -125,6 +125,57 @@ func argErr(format string, args ...any) error {
 	return &argError{err: fmt.Errorf(format, args...)}
 }
 
+func runtimeInt(v runtime.Value) (int64, error) {
+	v = unwrapValue(v)
+	if u, ok := v.(*runtime.UConst); ok {
+		if u.V.Kind() == constant.Int {
+			i, ok := constant.Int64Val(u.V)
+			if ok {
+				return i, nil
+			}
+		}
+	}
+	switch x := v.(type) {
+	case int64:
+		return x, nil
+	case int:
+		return int64(x), nil
+	case int32:
+		return int64(x), nil
+	case uint64:
+		return int64(x), nil
+	}
+	return 0, fmt.Errorf("not an int: %T", v)
+}
+
+func runtimeBytes(v runtime.Value) ([]byte, error) {
+	v = unwrapValue(v)
+	switch x := v.(type) {
+	case string:
+		return []byte(x), nil
+	case []byte:
+		return x, nil
+	case *runtime.Slice:
+		out := make([]byte, len(x.Elems))
+		for i, e := range x.Elems {
+			n, err := runtimeInt(e)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = byte(n)
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("not bytes: %T", v)
+}
+
+func errValue(err error) runtime.Value {
+	if err == nil {
+		return runtime.NIL
+	}
+	return &runtime.GoValue{V: err}
+}
+
 func errOf(err error) (runtime.Value, error) {
 	var ae *argError
 	if errors.As(err, &ae) {

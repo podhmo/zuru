@@ -25,10 +25,45 @@ func (r *Runner) taskBinds() map[string]runtime.Value {
 			}
 			return &runtime.GoValue{V: taskCall{fn: args[0], args: args[1:]}}, nil
 		}},
-		"Sh":     &runtime.BuiltinFunc{Name: "task.Sh", Fn: notImplementedIntrinsic("task.Sh")},
-		"Run":    &runtime.BuiltinFunc{Name: "task.Run", Fn: notImplementedIntrinsic("task.Run")},
-		"RunIn":  &runtime.BuiltinFunc{Name: "task.RunIn", Fn: notImplementedIntrinsic("task.RunIn")},
-		"Output": &runtime.BuiltinFunc{Name: "task.Output", Fn: notImplementedIntrinsic("task.Output")},
+		"Sh": &runtime.BuiltinFunc{Name: "task.Sh", Fn: func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
+			if len(args) != 1 {
+				return nil, argErr("task.Sh takes 1 arg, got %d", len(args))
+			}
+			cmdline, err := strArg("task.Sh", args, 0)
+			if err != nil {
+				return nil, err
+			}
+			return errOf(r.runHelperCommand(v, "", []string{"sh", "-c", cmdline}))
+		}},
+		"Run": &runtime.BuiltinFunc{Name: "task.Run", Fn: func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
+			argv, err := strArgs("task.Run", args, 1)
+			if err != nil {
+				return nil, err
+			}
+			return errOf(r.runHelperCommand(v, "", argv))
+		}},
+		"RunIn": &runtime.BuiltinFunc{Name: "task.RunIn", Fn: func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
+			if len(args) < 2 {
+				return nil, argErr("task.RunIn needs at least 2 args, got %d", len(args))
+			}
+			dir, err := strArg("task.RunIn", args, 0)
+			if err != nil {
+				return nil, err
+			}
+			argv, err := strArgs("task.RunIn", args[1:], 2)
+			if err != nil {
+				return nil, err
+			}
+			return errOf(r.runHelperCommand(v, dir, argv))
+		}},
+		"Output": &runtime.BuiltinFunc{Name: "task.Output", Fn: func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
+			argv, err := strArgs("task.Output", args, 1)
+			if err != nil {
+				return nil, err
+			}
+			out, err := r.outputHelperCommand(v, argv)
+			return &runtime.Tuple{Elems: []runtime.Value{out, errValue(err)}}, nil
+		}},
 		"Target": &runtime.BuiltinFunc{Name: "task.Target", Fn: func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
 			return r.target(args)
 		}},
@@ -52,6 +87,29 @@ func (r *Runner) taskBinds() map[string]runtime.Value {
 			return os.Getenv(name), nil
 		}},
 	}
+}
+
+func (r *Runner) runHelperCommand(v runtime.VMCaller, dir string, argv []string) error {
+	if len(argv) == 0 {
+		return argErr("command needs a name")
+	}
+	spanID, taskName := r.currentInvocation(v)
+	cmd := r.commandCtrl.newObserved(argv, nil, invocation{spanID: spanID, task: taskName})
+	cmd.Dir = dir
+	cmd.Stdout = r.stdoutFacade
+	cmd.Stderr = r.stderrFacade
+	return cmd.Run()
+}
+
+func (r *Runner) outputHelperCommand(v runtime.VMCaller, argv []string) (string, error) {
+	if len(argv) == 0 {
+		return "", argErr("task.Output needs a name")
+	}
+	spanID, taskName := r.currentInvocation(v)
+	cmd := r.commandCtrl.newObserved(argv, nil, invocation{spanID: spanID, task: taskName})
+	cmd.Stderr = r.stderrFacade
+	out, err := cmd.Output()
+	return strings.TrimRight(string(out), "\n"), err
 }
 
 func notImplementedIntrinsic(name string) func(runtime.VMCaller, []runtime.Value) (runtime.Value, error) {
