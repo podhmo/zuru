@@ -867,3 +867,52 @@ func Default() error { return task.Sh("printf problem >&2; exit 7") }
 		t.Fatalf("replayed failure cmd.end mismatch: %#v", data)
 	}
 }
+
+func TestCommandReplayPreservesCombinedOutputBytes(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "os/exec"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default logs combined output.
+func Default() error {
+    out, err := exec.Command("sh", "-c", "printf out1; printf err1 >&2; printf out2; printf err2 >&2").CombinedOutput()
+    if err != nil { return err }
+    task.Log("combined", string(out))
+    return nil
+}
+`,
+	})
+	trace := filepath.Join(dir, "trace.jsonl")
+	code, _ := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--record-commands", trace)
+	if code != 0 {
+		t.Fatalf("record exit code = %d", code)
+	}
+	traceBytes, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec struct {
+		Combined string `json:"combined"`
+		Capture  string `json:"capture"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(traceBytes), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Capture != "combined" || rec.Combined == "" {
+		t.Fatalf("combined trace mismatch: %#v", rec)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--replay-commands", trace)
+	if code != 0 {
+		t.Fatalf("replay exit code = %d", code)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 1 || logs[0].Data["message"] != "combined "+rec.Combined {
+		t.Fatalf("combined replay mismatch: log=%#v trace=%q", logs, rec.Combined)
+	}
+}

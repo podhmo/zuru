@@ -30,7 +30,7 @@ created: 2026-12-19
 - `exec.Cmd` proxy は主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdin`, `Stdout`, `Stderr`) に限定する。pipe API、`Process` / `ProcessState`、platform-specific fields は未対応。
 - filesystem effect は central hook がないため selected mutator coverage にとどまる。
 - command replay key は argv+dir+occurrence。同一 key の並行 command、stdin/env を含む key、secret redaction/retention は未確定。
-- `CombinedOutput` replay は stdout/stderr を別々に保存した値を連結する。交互出力の byte order を厳密に再現するものではない。
+- 旧 format で記録された `CombinedOutput` fixture だけは stdout+stderr fallback になる。現行 fixture は `capture:"combined"` と combined byte stream を持つ。
 
 ## minigo-agent-guide への feedback
 
