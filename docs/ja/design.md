@@ -371,6 +371,18 @@ dependency model は example を継続する。
 
 mage や go-task のような高度な scheduling、retry、conditional execution は初期 scope に入れない。event schema に graph edge を出すので、agent が失敗箇所と並列関係を復元できることを優先する。
 
+### 11.1 engine/session lifecycle
+
+zuru は初期実装では run/invocation ごとに1つの engine を作る。その engine が持つ唯一の session state を、invocation に含まれる複数 top-level task と dependency graph の全体で共有する。task ごとに engine/session を分けない。これにより同じ Taskfile package の global state、package init、dependency dedup が invocation 内では Go process に近い意味論になる。
+
+parallel dependency は same session / same script process で実行する。`task.Deps` は script function value と `task.F` の bound arguments を扱うため、dependency ごとに独立した engine/session/process に分けず、caller の `VMCaller` が提供する spawn 系の仕組みを使う。host 側の concurrent `Engine.Call` は independent run を並列化する方法としては使えるが、dependency execution model にはしない。
+
+independent run 同士で engine/session を使い回さない。同じ engine/session を再利用すると package state と init 済み状態が残り、cancelled run の partial mutation も次回 run に漏れる。package initialization 中に cancel された engine/session は retry に使わない。zuru は daemon ではなく CLI process 1回が run なので、per-run engine はこの所有関係をそのまま表現できる。
+
+将来 long-lived host が same module / same construction options の repeated runs を扱う場合、`Engine.NewSession` で run ごとの execution state isolate は可能である。ただし `task` binding のように run-scoped state を持つ host package は session へ fresh な binding を再 bind してから実行する。module context、cwd、argv、output、host policy が変わる場合や再 bind が困難な場合は per-run engine にする。`AssetCache` は FileSet、parsed files、package indexes だけを共有し、package state は共有しないため、独立 engine 間で共有してよい。session をまたいだ package object の cache や共有はしない。
+
+検証は [engine/session lifecycle の検証](../sketch/ja/2026-12-19-engine-session-lifecycle.md) に記録した。
+
 ## 12. dry-run
 
 dry-run も通常 run と同じ JSONL schema を使う。人間向けの `echo command` や `# os.WriteFile ...` は出さない。
@@ -436,6 +448,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - module-less directory test: Go module を持たない directory でも実行できることを確認する
 - record/replay test: real command trace から captured output に依存する branch と結合結果を再現し、unmatched command が strict failure になる
 - cancellation test: interrupt 時に stream が `cancelled` で閉じる
+- engine/session lifecycle test: 1 invocation 内の複数 task が state を共有し、independent run が独立した engine/session state で isolate され、cancelled engine/session が retry に使われない
 
 並列 test は行の出現順全体を golden file にしない。`seq`、span、required event、終了 status を assertion し、race に弱い test を避ける。
 
