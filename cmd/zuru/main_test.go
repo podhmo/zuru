@@ -11,11 +11,13 @@ import (
 )
 
 type testEvent struct {
-	Type  string         `json:"type"`
-	Task  string         `json:"task"`
-	Data  map[string]any `json:"data"`
-	Seq   int            `json:"seq"`
-	RunID string         `json:"run_id"`
+	Type         string         `json:"type"`
+	Task         string         `json:"task"`
+	SpanID       string         `json:"span_id"`
+	ParentSpanID string         `json:"parent_span_id"`
+	Data         map[string]any `json:"data"`
+	Seq          int            `json:"seq"`
+	RunID        string         `json:"run_id"`
 }
 
 func decodeEvents(t *testing.T, b []byte) []testEvent {
@@ -31,6 +33,9 @@ func decodeEvents(t *testing.T, b []byte) []testEvent {
 		}
 		if ev.Type == "" || ev.Seq == 0 || ev.RunID == "" {
 			t.Fatalf("event lacks common fields: %s", line)
+		}
+		if len(out) != 0 && ev.Seq <= out[len(out)-1].Seq {
+			t.Fatalf("event sequence is not increasing: previous=%d current=%d", out[len(out)-1].Seq, ev.Seq)
 		}
 		out = append(out, ev)
 	}
@@ -390,5 +395,168 @@ func TestUsageErrorIsJSONL(t *testing.T) {
 	}
 	if len(eventsOfType(events, "error")) == 0 || eventsOfType(events, "run.end")[0].Data["exit_code"] != float64(2) {
 		t.Fatalf("usage events mismatch: %#v", events)
+	}
+}
+
+func TestParallelDependenciesDedupAndAttributeEvents(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+var n int
+
+// Setup prepares once.
+func Setup() { task.Log("setup"); _ = task.Sh("printf setupcmd"); n++ }
+
+// A uses setup.
+func A() { task.Deps(Setup); task.Log("a", n) }
+
+// B uses setup.
+func B() { task.Deps(Setup); task.Log("b", n) }
+
+// Default runs graph.
+func Default() { task.Deps(A, B); task.Log("final", n) }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	starts := eventsOfType(events, "task.start")
+	counts := map[string]int{}
+	for _, ev := range starts {
+		counts[ev.Data["name"].(string)]++
+	}
+	if counts["Default"] != 1 || counts["A"] != 1 || counts["B"] != 1 || counts["Setup"] != 1 {
+		t.Fatalf("task start counts = %#v", counts)
+	}
+	if got := len(eventsOfType(events, "task.skip")); got != 1 {
+		t.Fatalf("task.skip count = %d, want 1", got)
+	}
+	if got := len(eventsOfType(events, "dep.edge")); got != 4 {
+		t.Fatalf("dep.edge count = %d, want 4", got)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 4 {
+		t.Fatalf("log count = %d: %#v", len(logs), logs)
+	}
+	last := logs[len(logs)-1]
+	if last.Task != "Default" || last.Data["message"] != "final 1" {
+		t.Fatalf("final log = %#v", last)
+	}
+	for _, ev := range logs {
+		if ev.Task == "Setup" && ev.Data["message"] != "setup" {
+			t.Fatalf("setup log mismatch: %#v", ev)
+		}
+	}
+	var setupSpan string
+	for _, ev := range starts {
+		if ev.Data["name"] == "Setup" {
+			setupSpan = ev.SpanID
+		}
+	}
+	cmdStarts := eventsOfType(events, "cmd.start")
+	if len(cmdStarts) != 1 || cmdStarts[0].Task != "Setup" || cmdStarts[0].ParentSpanID != setupSpan {
+		t.Fatalf("dependency command attribution mismatch: span=%q starts=%#v", setupSpan, cmdStarts)
+	}
+	if got := eventsOfType(events, "cmd.stdout"); len(got) != 1 || got[0].Data["text"] != "setupcmd" {
+		t.Fatalf("dependency command stdout mismatch: %#v", got)
+	}
+}
+
+func TestSerialDepsRunInOrder(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+var order string
+
+// One is first.
+func One() { order += "1" }
+
+// Two is second.
+func Two() { order += "2" }
+
+// Default runs serially.
+func Default() { task.SerialDeps(One, Two); task.Log("order", order) }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 1 || logs[0].Data["message"] != "order 12" {
+		t.Fatalf("serial order logs mismatch: %#v", logs)
+	}
+	edges := eventsOfType(events, "dep.edge")
+	if len(edges) != 2 || edges[0].Data["mode"] != "serial" || edges[1].Data["mode"] != "serial" {
+		t.Fatalf("serial dep.edge mismatch: %#v", edges)
+	}
+}
+
+func TestDependencyFunctionArgsAndCycleError(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Setup prepares with args.
+func Setup(env string) { task.Log("setup", env) }
+
+// Default runs graph.
+func Default() { task.Deps(task.F(Setup, "prod"), task.F(Setup, "prod"), task.F(Setup, "dev")) }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	starts := eventsOfType(events, "task.start")
+	setupStarts := 0
+	for _, ev := range starts {
+		if ev.Data["name"] == "Setup" {
+			setupStarts++
+		}
+	}
+	if setupStarts != 2 {
+		t.Fatalf("Setup start count = %d, want 2", setupStarts)
+	}
+	if got := len(eventsOfType(events, "task.skip")); got != 1 {
+		t.Fatalf("task.skip count = %d, want 1", got)
+	}
+
+	dir = writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// A depends on B.
+func A() { task.Deps(B) }
+
+// B depends on A.
+func B() { task.Deps(A) }
+
+// Default starts cycle.
+func Default() { task.Deps(A) }
+`,
+	})
+	code, events = runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("cycle exit code = %d, want 1", code)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 || !strings.Contains(errs[0].Data["error"].(map[string]any)["message"].(string), "dependency cycle") {
+		t.Fatalf("cycle error mismatch: %#v", errs)
 	}
 }
