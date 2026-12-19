@@ -33,7 +33,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 	}
 	cmd := argv[0]
 	switch cmd {
-	case "list", "run", "version", "help":
+	case "list", "run", "doctor", "init", "version", "help":
 	default:
 		return finishUsage(emitter, started, argv, "unknown command "+cmd)
 	}
@@ -55,6 +55,16 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 		emitter.Emit("help", map[string]any{"command": firstArg(opts.positionals), "text": helpText()})
 	case "version":
 		emitter.Emit("version", map[string]any{"zuru": version, "minigo": minigoVersion(), "go": runtime.Version()})
+	case "doctor":
+		code = runDoctor(ctx, emitter, opts.files[0])
+		if code != 0 {
+			status = "error"
+		}
+	case "init":
+		code = runInit(emitter, opts.files[0])
+		if code != 0 {
+			status = "error"
+		}
 	case "list", "run":
 		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun, RecordCommands: opts.recordCommands, ReplayCommands: opts.replayCommands})
 		if err != nil {
@@ -121,8 +131,8 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 			}
 			opts.dryRun = true
 		case a == "-f" || strings.HasPrefix(a, "-f="):
-			if cmd != "list" && cmd != "run" {
-				return opts, fmt.Errorf("-f is only valid for list/run")
+			if cmd != "list" && cmd != "run" && cmd != "doctor" && cmd != "init" {
+				return opts, fmt.Errorf("-f is only valid for list/run/doctor/init")
 			}
 			var v string
 			if a == "-f" {
@@ -286,8 +296,28 @@ Usage:
   zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod"}}'
+  zuru doctor [-f Taskfile.go]
+  zuru init [-f Taskfile.go]
   zuru version
   zuru help
 
-All operational output is emitted as JSON Lines on stdout.`
+All operational output is emitted as JSON Lines on stdout.
+
+Task selection:
+  positional Task:arg1,arg2 selects tasks in order; scalar args are parsed using the task parameter type
+  repeated --task-json selects tasks in order; use ordered args or named params, never both
+
+Command traces:
+  recorded stdout, stderr, and exit codes are verbatim and may contain secrets
+  stdin and explicit env are stored only as digests; inherited env is not stored
+
+Composition:
+  run subdirectory tasks directly with: zuru run -f subdir/Taskfile.go
+  root tasks may delegate through that command as a recursive zuru subprocess
+  child JSONL appears to the parent as command output text and can be decoded in a second pass
+  nested event forwarding into the parent event stream is not guaranteed
+
+Taskfile tooling:
+  use zuru doctor to inspect module, zuru dependency, //go:build task, and named-file smoke checks
+  use -tags task or GOFLAGS=-tags=task for whole-package Go tooling`
 }
