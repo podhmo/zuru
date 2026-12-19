@@ -66,7 +66,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 			status = "error"
 		}
 	case "list", "run":
-		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun, RecordCommands: opts.recordCommands, ReplayCommands: opts.replayCommands})
+		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun, TraceEffects: opts.traceEffects, RecordCommands: opts.recordCommands, ReplayCommands: opts.replayCommands})
 		if err != nil {
 			kind, trapCode := runner.ClassifyError(ctx, err, "load")
 			emitter.Emit("error", zuruevents.ErrorDataWithTrap(kind, strings.Join(opts.files, ","), err, trapCode))
@@ -116,6 +116,7 @@ type cliOptions struct {
 	tasks          []runner.TaskSpec
 	positionals    []string
 	dryRun         bool
+	traceEffects   bool
 	recordCommands string
 	replayCommands string
 }
@@ -130,6 +131,11 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 				return opts, fmt.Errorf("--dry-run is only valid for run")
 			}
 			opts.dryRun = true
+		case a == "--trace-effects":
+			if cmd != "run" {
+				return opts, fmt.Errorf("--trace-effects is only valid for run")
+			}
+			opts.traceEffects = true
 		case a == "-f" || strings.HasPrefix(a, "-f="):
 			if cmd != "list" && cmd != "run" && cmd != "doctor" && cmd != "init" {
 				return opts, fmt.Errorf("-f is only valid for list/run/doctor/init")
@@ -292,7 +298,7 @@ func helpText() string {
 
 Usage:
   zuru list [-f Taskfile.go ...]
-  zuru run [-f Taskfile.go ...] [--dry-run] [Task[:arg1,arg2] ...]
+  zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [Task[:arg1,arg2] ...]
   zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod"}}'
@@ -306,6 +312,10 @@ All operational output is emitted as JSON Lines on stdout.
 Task selection:
   positional Task:arg1,arg2 selects tasks in order; scalar args are parsed using the task parameter type
   repeated --task-json selects tasks in order; use ordered args or named params, never both
+
+Effect tracing:
+  effect events are emitted only for dry-run or explicit --trace-effects
+  coverage is selected os package-level mutators; returned file-handle methods are not covered
 
 Command traces:
   recorded stdout, stderr, and exit codes are verbatim and may contain secrets
