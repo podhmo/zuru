@@ -58,8 +58,12 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 	case "list", "run":
 		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun, RecordCommands: opts.recordCommands, ReplayCommands: opts.replayCommands})
 		if err != nil {
-			emitter.Emit("error", zuruevents.ErrorData("load", strings.Join(opts.files, ","), err))
+			kind, trapCode := runner.ClassifyError(ctx, err, "load")
+			emitter.Emit("error", zuruevents.ErrorDataWithTrap(kind, strings.Join(opts.files, ","), err, trapCode))
 			status, code = "error", 1
+			if kind == "internal" {
+				code = 3
+			}
 			break
 		}
 		if cmd == "list" {
@@ -281,6 +285,7 @@ Usage:
   zuru run [-f Taskfile.go ...] [--dry-run] [Task[:arg1,arg2] ...]
   zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
+  zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod"}}'
   zuru version
   zuru help
 

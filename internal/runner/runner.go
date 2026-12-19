@@ -156,6 +156,9 @@ func (r *Runner) Close() error {
 	if err := r.commandCtrl.traceErr(); err != nil {
 		return err
 	}
+	if err := r.commandCtrl.replayer.ValidateConsumed(); err != nil {
+		return err
+	}
 	return r.commandCtrl.recorder.Close()
 }
 

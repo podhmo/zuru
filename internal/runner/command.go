@@ -30,8 +30,9 @@ type commandController struct {
 	stdout *outputFacade
 	stderr *outputFacade
 
-	mu    sync.Mutex
-	count int
+	mu          sync.Mutex
+	count       int
+	occurrences map[string]int
 }
 
 func (c *commandController) Count() int {
@@ -48,12 +49,12 @@ func (c *commandController) increment() {
 
 func (c *commandController) resolveDir(dir string) string {
 	if dir == "" {
-		return c.dir
+		return filepath.Clean(c.dir)
 	}
 	if filepath.IsAbs(dir) {
-		return dir
+		return filepath.Clean(dir)
 	}
-	return filepath.Join(c.dir, dir)
+	return filepath.Clean(filepath.Join(c.dir, dir))
 }
 
 func (c *commandController) displayDir(dir string) string {
@@ -145,6 +146,10 @@ type observedCmd struct {
 	replay        *recordedCommand
 	replayErr     error
 	replayWritten bool
+	stdinDigest   string
+	envDigest     string
+	occurrence    int
+	keyReady      bool
 }
 
 func (c *commandController) newObserved(argv []string, ctx context.Context, inv invocation) *observedCmd {
@@ -215,7 +220,7 @@ func (c *observedCmd) wrapStream(w io.Writer, stream string) io.Writer {
 	return sw
 }
 
-func (c *observedCmd) emitStart(capture string) {
+func (c *observedCmd) emitStart(capture string) error {
 	c.capture = capture
 	c.ctrl.increment()
 	c.start = time.Now()
@@ -226,6 +231,7 @@ func (c *observedCmd) emitStart(capture string) {
 		"dry_run":      c.ctrl.dryRun,
 		"command_mode": c.ctrl.mode(),
 	})
+	return c.prepareKey()
 }
 
 func (c *commandController) noteRecordError(err error) {
@@ -253,6 +259,45 @@ func (c *commandController) mode() string {
 		return "replay"
 	}
 	return "real"
+}
+
+func (c *commandController) nextOccurrence(key string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.occurrences == nil {
+		c.occurrences = map[string]int{}
+	}
+	c.occurrences[key]++
+	return c.occurrences[key]
+}
+
+func (c *observedCmd) prepareKey() error {
+	if c.keyReady {
+		return nil
+	}
+	c.keyReady = true
+	if c.ctrl.recorder == nil && c.ctrl.replayer == nil {
+		return nil
+	}
+	stdinDigest, err := stdinDigest(c.Stdin)
+	if err != nil {
+		return &replayError{message: err.Error()}
+	}
+	c.stdinDigest = stdinDigest
+	c.envDigest = explicitEnvDigest(c.Env)
+	key := commandTraceKey(c.Args, c.ctrl.resolveDir(c.Dir), c.stdinDigest, c.envDigest)
+	c.occurrence = c.ctrl.nextOccurrence(key)
+	return nil
+}
+
+func (c *observedCmd) identity() commandIdentity {
+	return commandIdentity{
+		Argv:        append([]string(nil), c.Args...),
+		Dir:         c.ctrl.resolveDir(c.Dir),
+		StdinDigest: c.stdinDigest,
+		EnvDigest:   c.envDigest,
+		Occurrence:  c.occurrence,
+	}
 }
 
 func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
@@ -338,7 +383,7 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 }
 
 func (c *observedCmd) lookupReplay() error {
-	rec, err := c.ctrl.replayer.Lookup(c.Args, c.ctrl.resolveDir(c.Dir))
+	rec, err := c.ctrl.replayer.Lookup(c.identity())
 	if err != nil {
 		return err
 	}
@@ -379,7 +424,10 @@ func (c *observedCmd) Run() error {
 	}
 	c.started = true
 	c.mu.Unlock()
-	c.emitStart("")
+	if err := c.emitStart(""); err != nil {
+		c.emitEnd(err, 0)
+		return err
+	}
 	if c.ctrl.dryRun {
 		c.emitEnd(nil, 0)
 		return nil
@@ -407,7 +455,10 @@ func (c *observedCmd) Start() error {
 	}
 	c.started = true
 	c.mu.Unlock()
-	c.emitStart("")
+	if err := c.emitStart(""); err != nil {
+		c.emitEnd(err, 0)
+		return err
+	}
 	if c.ctrl.dryRun {
 		c.emitEnd(nil, 0)
 		return nil
@@ -463,7 +514,10 @@ func (c *observedCmd) Output() ([]byte, error) {
 	}
 	c.started = true
 	c.mu.Unlock()
-	c.emitStart("stdout")
+	if err := c.emitStart("stdout"); err != nil {
+		c.emitEnd(err, 0)
+		return nil, err
+	}
 	if c.ctrl.dryRun {
 		c.emitEnd(nil, 0)
 		return []byte{}, nil
@@ -499,7 +553,10 @@ func (c *observedCmd) CombinedOutput() ([]byte, error) {
 	}
 	c.started = true
 	c.mu.Unlock()
-	c.emitStart("combined")
+	if err := c.emitStart("combined"); err != nil {
+		c.emitEnd(err, 0)
+		return nil, err
+	}
 	if c.ctrl.dryRun {
 		c.emitEnd(nil, 0)
 		return []byte{}, nil
