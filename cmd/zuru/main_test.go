@@ -721,3 +721,118 @@ func Default() error {
 		t.Fatalf("unmatched replay error mismatch: %#v", errObj)
 	}
 }
+
+func TestModuleLessRunUsesTaskfileCwdAndVersionMetadata(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "os"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default writes relative.
+func Default() error { return os.WriteFile("created.txt", []byte("x"), 0644) }
+`,
+	})
+	if err := os.Remove(filepath.Join(dir, "go.mod")); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "created.txt")); err != nil {
+		t.Fatalf("relative file was not created in Taskfile dir: %v", err)
+	}
+	start := eventsOfType(events, "run.start")[0]
+	if start.Data["zuru"] == "" || start.Data["minigo"] == "" || start.Data["go"] == "" {
+		t.Fatalf("version metadata missing: %#v", start.Data)
+	}
+}
+
+func TestIndependentRunsDoNotShareSessionState(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+var n int
+
+// Default increments state.
+func Default() { n++; task.Log("n", n) }
+`,
+	})
+	for i := 0; i < 2; i++ {
+		code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+		if code != 0 {
+			t.Fatalf("run %d exit code = %d", i, code)
+		}
+		logs := eventsOfType(events, "log")
+		if len(logs) != 1 || logs[0].Data["message"] != "n 1" {
+			t.Fatalf("run %d did not start with fresh state: %#v", i, logs)
+		}
+	}
+}
+
+func TestListDoesNotExecutePackageInitButRunDoes(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+var _ = noise()
+
+func noise() int { task.Log("init-noise"); return 0 }
+
+// Default runs.
+func Default() { task.Log("task") }
+`,
+	})
+	code, events := runCLI(t, "list", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("list exit code = %d", code)
+	}
+	if got := len(eventsOfType(events, "log")); got != 0 {
+		t.Fatalf("list executed package init: %#v", eventsOfType(events, "log"))
+	}
+	code, events = runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("run exit code = %d", code)
+	}
+	messages := []string{}
+	for _, ev := range eventsOfType(events, "log") {
+		messages = append(messages, ev.Data["message"].(string))
+	}
+	if strings.Join(messages, ",") != "init-noise,task" {
+		t.Fatalf("run init/log messages = %#v", messages)
+	}
+}
+
+func TestTaskLogRendersNilLikeGo(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default logs nil values.
+func Default() error { var err error; task.Log("nilerr", err); task.Log("nil", nil); return nil }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 2 || logs[0].Data["message"] != "nilerr <nil>" || logs[1].Data["message"] != "nil <nil>" {
+		t.Fatalf("nil log rendering mismatch: %#v", logs)
+	}
+}
