@@ -330,10 +330,10 @@ event を JSON object にできても、並列実行時に「どの task が出�
 
 - `task.start` / `task.end` / `cmd.*` / `dep.edge` は scheduler と observed command が span を作るので正確に attribution できる
 - `task.Log` は intrinsic 呼び出し時に実行中 task を識別できる API として設計し、task attribution を保証する
-- `fmt.Println` や direct `os.Stdout` / `os.Stderr` write は、minigo v0.1.0 の output boundary が caller task context を writer に渡さないため、並列 task 内では run-level event として扱う。`task` / `span_id` が付かないのは仕様である
+- `fmt.Println` や direct `os.Stdout` / `os.Stderr` write は、minigo v0.1.0 の output boundary が caller task context を writer に渡さないため、現行 implementation では並列 task 内では run-level event として扱う。`task` / `span_id` が付かないのは upstream API がない間の interim limitation であり、最終的な product scope ではない
 - builtin `print` / `println` は minigo v0.1.0 が host process stderr へ直接書くため、zuru の emitter に入らない。process-wide stderr capture は attribution を壊すので通常実装にしない。upstream の扱いは [minigo#1566](https://github.com/podhmo/minigo/issues/1566) を追う
-- 単一 task しか実行していない場合でも、推測による attribution は行わない。structured logging が必要な script は `task.Log` を使う
-- task-aware output context は minigo upstream の改善候補とし、入った場合に schema 変更不要で `span_id` / `task` を追加する
+- 単一 task しか実行していない場合でも、推測による attribution は行わない。interim では structured logging が必要な script は `task.Log` を使う
+- task-aware output context は agent-first observability に必要な upstream requirement とし、zuru の use case を [minigo#1568](https://github.com/podhmo/minigo/issues/1568) に説明する。導入された場合は schema 変更不要で `span_id` / `task` を追加する
 
 ## 10. output capture と effect boundary
 
@@ -347,11 +347,11 @@ event を JSON object にできても、並列実行時に「どの task が出�
 4. observed command は direct `exec.Command` の Go semantics を主要 surface の範囲で保持する。`cmd.Dir` / `cmd.Env` / `cmd.Stdout` / `cmd.Stderr` の field mutation を受け取り、stdio facade が設定された場合は event writer 側へ流す。未設定なら Go と同じく output を外部へ出さない
 5. `task.Sh` / `task.Run` / `task.RunIn` は最初から observed command を使い、明示的に zuru の output stream へ接続する
 
-stderr facade は minigo internal の stdout facade を真似て、`*os.File` を embed しつつ `Write` / `WriteString` / `ReadFrom` を event writer に forward する host object として実装する。fixture では direct write、`fmt.Fprint(os.Stderr, ...)`、`cmd.Stderr = os.Stderr` を持つ子 process output を capture でき、`APIType` で `%T` を `*os.File` にできた。zuru から minigo internal package は import できないが、初期 surface は小さい。host unwrap が必要な残りの操作で不足した場合は workaround を増やさず、minigo 側に stderr facade を upstream する選択肢を取る。
+stderr facade は minigo internal の stdout facade を真似て、`*os.File` を embed しつつ `Write` / `WriteString` / `ReadFrom` を event writer に forward する host object として実装する。fixture では direct write、`fmt.Fprint(os.Stderr, ...)`、`cmd.Stderr = os.Stderr` を持つ子 process output を capture でき、`APIType` で `%T` を `*os.File` にできた。zuru から minigo internal package は import できないため、これは upstream API がない間の interim implementation とする。stderr JSONL capture を robust にする engine-controlled stderr の use case は [minigo#1567](https://github.com/podhmo/minigo/issues/1567) に説明し、host unwrap や `*os.File` 互換性で不足した場合も zuru 内に複雑な例外処理を増やさず upstream change を優先する。
 
 observed command は `*exec.Cmd` 互換の見た目を持つ host object として実装する。fixture では `Run` / `Output` / `Start` / `Wait`、`Dir` / `Env` / `Stdout` / `Stderr` field mutation、`CommandContext` replacement、`APIType` による `%T` 表示を確認した。一方、`Process` / `ProcessState` / pipe API / in-flight cancellation / platform-specific fields は未検証なので、初期版は対応 surface を明示し、未対応 member は silent fallback せず error にする。minigo 側の不足があれば zuru 側で無理に workaround せず、必要な upstream change として分ける。
 
-file mutation には central hook がない。初期 zuru は high-value mutator の explicit coverage に留め、全量保証のための minigo upstream hook / complete facade layer は foundation の blocker にしない。対象は package-level filesystem mutator (`Chmod`, `Create`, `CreateTemp`, `Link`, `Mkdir`, `MkdirAll`, `MkdirTemp`, `OpenFile`, `Remove`, `RemoveAll`, `Rename`, `Symlink`, `Truncate`, `WriteFile`) と environment/process-state mutator (`Chdir`, `Clearenv`, `Setenv`, `Unsetenv`) を優先する。patch した package-level API は source-interpreted package 経由でも観測できるが、patch していない API、`OpenFile` / `Create` が返す file handle の method call、host-internal code、subprocess 内部の mutation は coverage 外である。event/data/docs に selected coverage であることを出し、filesystem mutation の全量 capture を保証しない。検証は [file effect coverage policy の検証](../sketch/ja/2026-12-19-file-effect-coverage.md) に記録した。
+file mutation には central hook がない。初期 zuru は upstream API がない間の interim implementation として high-value mutator の explicit coverage に留めるが、trusted dry-run と effect observability に必要な complete coverage は product scope から外さず、minigo upstream hook / complete facade layer の use case を [minigo#1570](https://github.com/podhmo/minigo/issues/1570) に説明する。対象は package-level filesystem mutator (`Chmod`, `Create`, `CreateTemp`, `Link`, `Mkdir`, `MkdirAll`, `MkdirTemp`, `OpenFile`, `Remove`, `RemoveAll`, `Rename`, `Symlink`, `Truncate`, `WriteFile`) と environment/process-state mutator (`Chdir`, `Clearenv`, `Setenv`, `Unsetenv`) を優先する。patch した package-level API は source-interpreted package 経由でも観測できるが、patch していない API、`OpenFile` / `Create` が返す file handle の method call、host-internal code、subprocess 内部の mutation は coverage 外である。event/data/docs に selected coverage であることを出し、interim implementation では filesystem mutation の全量 capture を保証しない。検証は [file effect coverage policy の検証](../sketch/ja/2026-12-19-file-effect-coverage.md) に記録した。
 
 保証範囲は次の通り。
 
@@ -407,7 +407,7 @@ dry-run も通常 run と同じ JSONL schema を使う。人間向けの `echo c
 - 実行しない command/effect は `cmd.end` / `effect.end` に `status:"skipped"` を出す
 - file read、control flow、`task.Target` は実際に実行し、現在の filesystem state に基づく分岐を観測できるようにする
 - `task.Output` のように実行しないと値を返せないものは空文字を返す。このため output に依存する分岐は real run と違い得ることを contract に書く
-- file mutation の dry-run coverage は selected package-level mutator に限る。`Create` / `OpenFile` のように returned file handle を後続処理が使う API は、型互換な fake handle を安全に返せないため、初期版では strict unsupported error にし、skipped effect を成功したかのように見せない。`CreateTemp` / `MkdirTemp` のように生成 path を返す API も同じく conservative unsupported とする
+- upstream effect hook または file facade が入るまでの interim では、file mutation の dry-run coverage は selected package-level mutator に限る。`Create` / `OpenFile` のように returned file handle を後続処理が使う API は、型互換な fake handle を安全に返せないため、初期版では strict unsupported error にし、skipped effect を成功したかのように見せない。`CreateTemp` / `MkdirTemp` のように生成 path を返す API も同じく conservative unsupported とする
 
 direct `os/exec` も observed command が dry-run mode を理解するため、Taskfile が `task.*` helper を使わず `exec.Command` を直接使っても planned command は event に残る。
 
