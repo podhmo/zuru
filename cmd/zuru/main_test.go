@@ -1496,3 +1496,186 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		}
 	}
 }
+
+func TestEffectTraceModeAndDefaultSuppression(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default writes and renames files.
+func Default() error {
+    if err := os.MkdirAll("nested", 0755); err != nil { return err }
+    if err := os.WriteFile("nested/input.txt", []byte("x"), 0644); err != nil { return err }
+    return os.Rename("nested/input.txt", "nested/output.txt")
+}
+`,
+	})
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	code, events := runCLI(t, "run", "-f", taskfile)
+	if code != 0 {
+		t.Fatalf("normal exit code = %d: %#v", code, events)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nested", "output.txt")); err != nil {
+		t.Fatalf("normal mutation missing: %v", err)
+	}
+	if got := len(eventsOfType(events, "effect.start")); got != 0 {
+		t.Fatalf("normal run emitted %d effect.start events", got)
+	}
+
+	if err := os.RemoveAll(filepath.Join(dir, "nested")); err != nil {
+		t.Fatal(err)
+	}
+	code, events = runCLI(t, "run", "--trace-effects", "-f", taskfile)
+	if code != 0 {
+		t.Fatalf("trace exit code = %d: %#v", code, events)
+	}
+	starts := eventsOfType(events, "effect.start")
+	ends := eventsOfType(events, "effect.end")
+	if len(starts) != 3 || len(ends) != 3 {
+		t.Fatalf("trace effect count mismatch: starts=%#v ends=%#v", starts, ends)
+	}
+	for _, ev := range append(starts, ends...) {
+		if ev.Data["coverage"] != "selected-os-package-mutators" {
+			t.Fatalf("coverage marker missing: %#v", ev)
+		}
+	}
+	for _, ev := range ends {
+		if ev.Data["status"] != "ok" {
+			t.Fatalf("trace effect status mismatch: %#v", ends)
+		}
+	}
+}
+
+func TestDryRunReturnedHandleEffectIsUnsupported(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default creates a file handle.
+func Default() error {
+    f, err := os.Create("created.txt")
+    if err != nil { return err }
+    defer f.Close()
+    _, err = f.WriteString("x")
+    return err
+}
+`,
+	})
+	code, events := runCLI(t, "run", "--dry-run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("dry-run exit code = %d, want 1", code)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "created.txt")); !os.IsNotExist(err) {
+		t.Fatalf("created.txt exists or stat failed: %v", err)
+	}
+	ends := eventsOfType(events, "effect.end")
+	if len(ends) != 1 || ends[0].Data["status"] != "unsupported" {
+		t.Fatalf("unsupported effect mismatch: %#v", ends)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) == 0 || errs[len(errs)-1].Data["error"].(map[string]any)["kind"] != "effect" {
+		t.Fatalf("effect error kind mismatch: %#v", errs)
+	}
+}
+
+func TestOpenFileReturnedHandleStillWorksWhenTraced(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default writes through a returned handle.
+func Default() error {
+    f, err := os.OpenFile("handle.txt", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+    if err != nil { return err }
+    defer f.Close()
+    _, err = f.WriteString("x")
+    return err
+}
+`,
+	})
+	code, events := runCLI(t, "run", "--trace-effects", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "handle.txt"))
+	if err != nil || string(data) != "x" {
+		t.Fatalf("handle write mismatch: data=%q err=%v", data, err)
+	}
+	ends := eventsOfType(events, "effect.end")
+	if len(ends) != 1 || ends[0].Data["status"] != "ok" {
+		t.Fatalf("openfile effect mismatch: %#v", ends)
+	}
+}
+
+func TestDryRunSelectedOSEffectCoverageList(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default touches every selected package-level mutator.
+func Default() error {
+    _ = os.Chmod("x", 0644)
+    _, _ = os.Create("create")
+    _, _ = os.CreateTemp("tmp", "create-*")
+    _ = os.Link("old", "new")
+    _ = os.Mkdir("dir", 0755)
+    _ = os.MkdirAll("dir/all", 0755)
+    _, _ = os.MkdirTemp("tmp", "dir-*")
+    _, _ = os.OpenFile("open", os.O_CREATE|os.O_WRONLY, 0644)
+    _ = os.Remove("remove")
+    _ = os.RemoveAll("remove-all")
+    _ = os.Rename("before", "after")
+    _ = os.Symlink("target", "link")
+    _ = os.Truncate("truncate", 1)
+    _ = os.WriteFile("write", []byte("x"), 0644)
+    _ = os.Chdir("dir")
+    os.Clearenv()
+    _ = os.Setenv("A", "1")
+    _ = os.Unsetenv("A")
+    return nil
+}
+`,
+	})
+	code, events := runCLI(t, "run", "--dry-run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	ends := eventsOfType(events, "effect.end")
+	got := map[string]string{}
+	for _, ev := range ends {
+		startOp := ""
+		for _, start := range eventsOfType(events, "effect.start") {
+			if start.SpanID == ev.SpanID {
+				startOp = start.Data["op"].(string)
+			}
+		}
+		got[startOp] = ev.Data["status"].(string)
+	}
+	want := map[string]string{
+		"chmod": "skipped", "create": "unsupported", "createtemp": "unsupported", "link": "skipped",
+		"mkdir": "skipped", "mkdirall": "skipped", "mkdirtemp": "unsupported", "openfile": "unsupported",
+		"remove": "skipped", "removeall": "skipped", "rename": "skipped", "symlink": "skipped",
+		"truncate": "skipped", "writefile": "skipped", "chdir": "skipped", "clearenv": "skipped",
+		"setenv": "skipped", "unsetenv": "skipped",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("effect coverage count = %d, want %d: %#v", len(got), len(want), got)
+	}
+	for op, status := range want {
+		if got[op] != status {
+			t.Fatalf("effect %s status = %q, want %q: %#v", op, got[op], status, got)
+		}
+	}
+}

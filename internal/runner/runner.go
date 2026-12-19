@@ -19,6 +19,7 @@ import (
 type Config struct {
 	Files          []string
 	DryRun         bool
+	TraceEffects   bool
 	RecordCommands string
 	ReplayCommands string
 }
@@ -32,6 +33,7 @@ type Runner struct {
 	scans        []fileScan
 	tasks        map[string]TaskInfo
 	dryRun       bool
+	traceEffects bool
 	runCount     int
 	commandCtrl  *commandController
 	stdoutFacade *outputFacade
@@ -88,16 +90,17 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 	}
 	tracer := &tracingResolver{inner: inner, emitter: emitter, declared: declared}
 	r := &Runner{
-		emitter:     emitter,
-		ctx:         ctx,
-		files:       absFiles,
-		dir:         dir,
-		scans:       scans,
-		tasks:       map[string]TaskInfo{},
-		dryRun:      cfg.DryRun,
-		depStates:   map[string]*depState{},
-		waits:       map[*runtime.Task]*depState{},
-		invocations: map[*runtime.Task]invocation{},
+		emitter:      emitter,
+		ctx:          ctx,
+		files:        absFiles,
+		dir:          dir,
+		scans:        scans,
+		tasks:        map[string]TaskInfo{},
+		dryRun:       cfg.DryRun,
+		traceEffects: cfg.TraceEffects,
+		depStates:    map[string]*depState{},
+		waits:        map[*runtime.Task]*depState{},
+		invocations:  map[*runtime.Task]invocation{},
 	}
 	scriptOutput := events.Writer{Emitter: emitter, Stream: "stdout"}
 	r.engine = minigo.NewEngine(dir,

@@ -214,7 +214,7 @@ nested module 内の import を持たない named file は root engine でも実
 
 ```sh
 zuru list [-f Taskfile.go ...]
-zuru run [-f Taskfile.go ...] [--dry-run] [Task ...]
+zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [Task ...]
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod","dry_run":true}}'
 zuru version
@@ -222,6 +222,7 @@ zuru help
 ```
 
 - default Taskfile は `./Taskfile.go`。複数 file を読む場合は `-f` を繰り返す
+- `--trace-effects` は通常実行でも selected package-level filesystem/environment mutator の `effect.*` event を出す。指定なしの通常実行では effect event を出さない
 - task 省略時は `Default`
 - positional task は example 互換の `Name:arg1,arg2` も受理する。positional args は declaration order に対応し、string 以外の scalar param では static type に従って zuru が parse する。variadic `...string` は trailing positional args に対応する
 - canonical な structured invocation は repeated `--task-json` とする。comma・空白・JSON array・bool/int を確実に渡す場合はこちらを使う。`args` array は declaration order、`params` object は Go parameter name に対応する。両方の同時指定、unknown/missing/duplicate param、conversion failure は usage error にする
@@ -406,7 +407,7 @@ dry-run も通常 run と同じ JSONL schema を使う。人間向けの `echo c
 - 実行しない command/effect は `cmd.end` / `effect.end` に `status:"skipped"` を出す
 - file read、control flow、`task.Target` は実際に実行し、現在の filesystem state に基づく分岐を観測できるようにする
 - `task.Output` のように実行しないと値を返せないものは空文字を返す。このため output に依存する分岐は real run と違い得ることを contract に書く
-- file mutation の dry-run coverage は selected package-level mutator に限る。`Create` / `OpenFile` のように returned file handle を後続処理が使う API は、型互換な fake handle を安全に返せないため、初期版では unsupported / conservative fallback にし、skipped effect を成功したかのように見せない
+- file mutation の dry-run coverage は selected package-level mutator に限る。`Create` / `OpenFile` のように returned file handle を後続処理が使う API は、型互換な fake handle を安全に返せないため、初期版では strict unsupported error にし、skipped effect を成功したかのように見せない。`CreateTemp` / `MkdirTemp` のように生成 path を返す API も同じく conservative unsupported とする
 
 direct `os/exec` も observed command が dry-run mode を理解するため、Taskfile が `task.*` helper を使わず `exec.Command` を直接使っても planned command は event に残る。
 
