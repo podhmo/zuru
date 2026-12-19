@@ -152,9 +152,9 @@ zuru は example の `LoadDirScope` ベースの sibling 自動取り込みを�
 
 `list` も `run` も同じ file set を使う。`list` は minigo で実行せず file set を parse して task shape を抽出し、`run` は同じ file set を minigo に渡す。
 
-実行そのものは Go module を要求しない。`github.com/podhmo/zuru/task` は host binding が shadow するため、module-less directory の Taskfile でも実行できる。一方、editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。初期版は execution を優先し、editor support の導線 (`zuru init` / `doctor`) は後続課題とする。
+実行そのものは Go module を要求しない。`github.com/podhmo/zuru/task` は host binding が shadow するため、module-less directory の Taskfile でも実行できる。一方、editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。`//go:build task` 付き file は通常の `go test` / `go build` / gopls diagnostics から外れるため、whole-package check には `-tags task` または `GOFLAGS=-tags=task` を使う。root Taskfile は application package と namespace を共有し、helper name collision は `-tags task` の type-check で見える。初期版は execution を優先し、editor support の導線 (`zuru init` / `doctor`) は後続課題とする。
 
-explicit file set の検証は [file loading scope の比較](../sketch/ja/2026-12-19-file-loading-scope.md) に記録した。
+explicit file set の検証は [file loading scope の比較](../sketch/ja/2026-12-19-file-loading-scope.md)、Go tooling UX の検証は [Taskfile の Go tooling UX の検証](../sketch/ja/2026-12-19-taskfile-go-tooling.md) に記録した。
 
 ### 6.2 load trace
 
@@ -462,6 +462,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - load trace test: entry file set、declared imports、materialized source package、host-internal load classification が event に出る
 - init mode test: `run` は GoCompatibleInit で package init を実行し、inspection/list は init を実行しない
 - module-less directory test: Go module を持たない directory でも実行できることを確認する
+- tooling test: `-tags task` で zuru dependency missing と helper collision が type-check error になり、`zuru doctor` が module/tag/dependency の状態を説明する
 - record/replay test: real command trace から captured output に依存する branch と結合結果を再現し、unmatched command が strict failure になり、same-argv parallel command が env-aware key で区別される
 - cancellation test: interrupt 時に stream が `cancelled` で閉じる
 - engine/session lifecycle test: 1 invocation 内の複数 task が state を共有し、independent run が独立した engine/session state で isolate され、cancelled engine/session が retry に使われない
