@@ -59,7 +59,6 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 			status, code = "error", 1
 			break
 		}
-		r.EmitLoadEntry()
 		if cmd == "list" {
 			for _, info := range r.Tasks() {
 				taskCount++
@@ -76,6 +75,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 			status, code = "error", 1
 		}
 		taskCount = r.RunCount()
+		commandCount = r.CommandCount()
 	}
 	return emitRunEnd(emitter, started, status, code, taskCount, commandCount)
 }

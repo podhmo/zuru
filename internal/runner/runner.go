@@ -3,6 +3,7 @@ package runner
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -20,14 +21,17 @@ type Config struct {
 }
 
 type Runner struct {
-	engine   *minigo.Engine
-	emitter  *events.Emitter
-	files    []string
-	dir      string
-	scans    []fileScan
-	tasks    map[string]TaskInfo
-	dryRun   bool
-	runCount int
+	engine       *minigo.Engine
+	emitter      *events.Emitter
+	files        []string
+	dir          string
+	scans        []fileScan
+	tasks        map[string]TaskInfo
+	dryRun       bool
+	runCount     int
+	commandCtrl  *commandController
+	stdoutFacade *outputFacade
+	stderrFacade *outputFacade
 
 	mu        sync.Mutex
 	current   invocation
@@ -93,12 +97,25 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 		minigo.WithWorkingDir(dir),
 		minigo.WithOutput(scriptOutput),
 	).WithResolver(tracer)
+	r.stdoutFacade = newOutputFacade(os.Stdout, emitter, "stdout")
+	r.stderrFacade = newOutputFacade(os.Stderr, emitter, "stderr")
+	r.commandCtrl = &commandController{
+		emitter: emitter,
+		dir:     dir,
+		dryRun:  cfg.DryRun,
+		stdout:  r.stdoutFacade,
+		stderr:  r.stderrFacade,
+	}
 	binds := r.taskBinds()
 	for _, path := range []string{taskPkgPath, taskPkgMod} {
 		r.engine.Bind(path, binds)
 	}
 	for _, info := range discoverTasks(scans) {
 		r.tasks[info.Name] = info
+	}
+	r.EmitLoadEntry()
+	if err := r.installEffectBoundary(); err != nil {
+		return nil, err
 	}
 	return r, nil
 }
@@ -157,6 +174,13 @@ func (r *Runner) RunTasks(ctx context.Context, specs []TaskSpec) error {
 type TaskSpec struct {
 	Name string   `json:"name"`
 	Args []string `json:"args"`
+}
+
+func (r *Runner) CommandCount() int {
+	if r.commandCtrl == nil {
+		return 0
+	}
+	return r.commandCtrl.Count()
 }
 
 func (r *Runner) RunCount() int {
