@@ -1,0 +1,290 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strings"
+	"syscall"
+	"time"
+
+	zuruevents "github.com/podhmo/zuru/internal/events"
+	"github.com/podhmo/zuru/internal/runner"
+)
+
+var version = "dev"
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	os.Exit(runMain(ctx, os.Args[1:], os.Stdout))
+}
+
+func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
+	emitter := zuruevents.NewEmitter(stdout)
+	started := time.Now()
+	if len(argv) == 0 {
+		return finishUsage(emitter, started, argv, "missing command")
+	}
+	cmd := argv[0]
+	switch cmd {
+	case "list", "run", "version", "help":
+	default:
+		return finishUsage(emitter, started, argv, "unknown command "+cmd)
+	}
+
+	opts, err := parseOptions(cmd, argv[1:])
+	if err != nil {
+		emitRunStart(emitter, cmd, argv, nil, nil, false)
+		emitter.Emit("error", zuruevents.ErrorData("usage", cmd, err))
+		return emitRunEnd(emitter, started, "error", 2, 0, 0)
+	}
+	emitRunStart(emitter, cmd, argv, opts.files, opts.tasks, opts.dryRun)
+
+	status := "ok"
+	code := 0
+	taskCount := 0
+	commandCount := 0
+	switch cmd {
+	case "help":
+		emitter.Emit("help", map[string]any{"command": firstArg(opts.positionals), "text": helpText()})
+	case "version":
+		emitter.Emit("version", map[string]any{"zuru": version, "minigo": minigoVersion(), "go": runtime.Version()})
+	case "list", "run":
+		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun, RecordCommands: opts.recordCommands, ReplayCommands: opts.replayCommands})
+		if err != nil {
+			emitter.Emit("error", zuruevents.ErrorData("load", strings.Join(opts.files, ","), err))
+			status, code = "error", 1
+			break
+		}
+		if cmd == "list" {
+			for _, info := range r.Tasks() {
+				taskCount++
+				emitter.Emit("task.info", map[string]any{"name": info.Name, "params": info.Params, "doc": info.Doc, "file": info.File})
+			}
+			break
+		}
+		specs := opts.tasks
+		if len(specs) == 0 {
+			specs = []runner.TaskSpec{{Name: "Default", Args: []string{}}}
+		}
+		runErr := r.RunTasks(ctx, specs)
+		closeErr := r.Close()
+		if runErr != nil {
+			kind := "task"
+			status, code = "error", 1
+			if ctx.Err() != nil || errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
+				kind = "cancellation"
+				status, code = "cancelled", 130
+			}
+			emitter.Emit("error", zuruevents.ErrorData(kind, "", runErr))
+		} else if closeErr != nil {
+			emitter.Emit("error", zuruevents.ErrorData("command-trace", opts.recordCommands, closeErr))
+			status, code = "error", 1
+		}
+		taskCount = r.RunCount()
+		commandCount = r.CommandCount()
+	}
+	return emitRunEnd(emitter, started, status, code, taskCount, commandCount)
+}
+
+type cliOptions struct {
+	files          []string
+	tasks          []runner.TaskSpec
+	positionals    []string
+	dryRun         bool
+	recordCommands string
+	replayCommands string
+}
+
+func parseOptions(cmd string, args []string) (cliOptions, error) {
+	var opts cliOptions
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--dry-run":
+			if cmd != "run" {
+				return opts, fmt.Errorf("--dry-run is only valid for run")
+			}
+			opts.dryRun = true
+		case a == "-f" || strings.HasPrefix(a, "-f="):
+			if cmd != "list" && cmd != "run" {
+				return opts, fmt.Errorf("-f is only valid for list/run")
+			}
+			var v string
+			if a == "-f" {
+				i++
+				if i >= len(args) {
+					return opts, fmt.Errorf("-f needs a value")
+				}
+				v = args[i]
+			} else {
+				v = strings.TrimPrefix(a, "-f=")
+			}
+			opts.files = append(opts.files, v)
+		case a == "--task-json" || strings.HasPrefix(a, "--task-json="):
+			if cmd != "run" {
+				return opts, fmt.Errorf("--task-json is only valid for run")
+			}
+			var v string
+			if a == "--task-json" {
+				i++
+				if i >= len(args) {
+					return opts, fmt.Errorf("--task-json needs a value")
+				}
+				v = args[i]
+			} else {
+				v = strings.TrimPrefix(a, "--task-json=")
+			}
+			var spec runner.TaskSpec
+			if err := json.Unmarshal([]byte(v), &spec); err != nil {
+				return opts, fmt.Errorf("invalid --task-json: %w", err)
+			}
+			if spec.Name == "" {
+				return opts, fmt.Errorf("invalid --task-json: name is required")
+			}
+			opts.tasks = append(opts.tasks, spec)
+		case a == "--record-commands" || strings.HasPrefix(a, "--record-commands="):
+			if cmd != "run" {
+				return opts, fmt.Errorf("--record-commands is only valid for run")
+			}
+			v, err := optionValue(args, &i, a, "--record-commands")
+			if err != nil {
+				return opts, err
+			}
+			opts.recordCommands = v
+		case a == "--replay-commands" || strings.HasPrefix(a, "--replay-commands="):
+			if cmd != "run" {
+				return opts, fmt.Errorf("--replay-commands is only valid for run")
+			}
+			v, err := optionValue(args, &i, a, "--replay-commands")
+			if err != nil {
+				return opts, err
+			}
+			opts.replayCommands = v
+		case strings.HasPrefix(a, "-"):
+			return opts, fmt.Errorf("unknown flag %s", a)
+		default:
+			opts.positionals = append(opts.positionals, a)
+			if cmd == "run" {
+				name, targs := a, []string(nil)
+				if j := strings.IndexByte(a, ':'); j >= 0 {
+					name, targs = a[:j], strings.Split(a[j+1:], ",")
+				}
+				opts.tasks = append(opts.tasks, runner.TaskSpec{Name: name, Args: targs})
+			}
+		}
+	}
+	if len(opts.files) == 0 {
+		opts.files = []string{"Taskfile.go"}
+	}
+	for i := range opts.tasks {
+		if opts.tasks[i].Args == nil {
+			opts.tasks[i].Args = []string{}
+		}
+	}
+	if opts.recordCommands != "" && opts.replayCommands != "" {
+		return opts, fmt.Errorf("--record-commands and --replay-commands cannot be combined")
+	}
+	if opts.dryRun && (opts.recordCommands != "" || opts.replayCommands != "") {
+		return opts, fmt.Errorf("--dry-run cannot be combined with command record/replay")
+	}
+	return opts, nil
+}
+
+func optionValue(args []string, i *int, arg, name string) (string, error) {
+	if arg != name {
+		return strings.TrimPrefix(arg, name+"="), nil
+	}
+	*i++
+	if *i >= len(args) {
+		return "", fmt.Errorf("%s needs a value", name)
+	}
+	return args[*i], nil
+}
+
+func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, tasks []runner.TaskSpec, dryRun bool) {
+	invocationCWD, _ := os.Getwd()
+	cwd := invocationCWD
+	if len(files) > 0 {
+		if abs, err := filepath.Abs(files[0]); err == nil {
+			cwd = filepath.Dir(abs)
+		}
+	}
+	data := map[string]any{
+		"command":        command,
+		"argv":           append([]string(nil), argv...),
+		"cwd":            cwd,
+		"invocation_cwd": invocationCWD,
+		"zuru":           version,
+		"minigo":         minigoVersion(),
+		"go":             runtime.Version(),
+		"dry_run":        dryRun,
+	}
+	if files != nil {
+		data["files"] = files
+	}
+	if tasks != nil {
+		data["requested_tasks"] = tasks
+	}
+	e.Emit("run.start", data)
+}
+
+func emitRunEnd(e *zuruevents.Emitter, started time.Time, status string, code, taskCount, commandCount int) int {
+	e.Emit("run.end", map[string]any{
+		"status":        status,
+		"exit_code":     code,
+		"duration_ms":   zuruevents.DurationMS(started),
+		"task_count":    taskCount,
+		"command_count": commandCount,
+	})
+	return code
+}
+
+func finishUsage(e *zuruevents.Emitter, started time.Time, argv []string, message string) int {
+	emitRunStart(e, "usage", argv, nil, nil, false)
+	err := fmt.Errorf("%s", message)
+	e.Emit("error", zuruevents.ErrorData("usage", "zuru", err))
+	return emitRunEnd(e, started, "error", 2, 0, 0)
+}
+
+func firstArg(args []string) string {
+	if len(args) == 0 {
+		return ""
+	}
+	return args[0]
+}
+
+func minigoVersion() string {
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "unknown"
+	}
+	for _, dep := range bi.Deps {
+		if dep.Path == "github.com/podhmo/minigo" {
+			return dep.Version
+		}
+	}
+	return "unknown"
+}
+
+func helpText() string {
+	return `zuru is a JSONL-first task runner for Go Taskfiles.
+
+Usage:
+  zuru list [-f Taskfile.go ...]
+  zuru run [-f Taskfile.go ...] [--dry-run] [Task[:arg1,arg2] ...]
+  zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
+  zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
+  zuru version
+  zuru help
+
+All operational output is emitted as JSON Lines on stdout.`
+}
