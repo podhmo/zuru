@@ -17,8 +17,10 @@ import (
 )
 
 type Config struct {
-	Files  []string
-	DryRun bool
+	Files          []string
+	DryRun         bool
+	RecordCommands string
+	ReplayCommands string
 }
 
 type Runner struct {
@@ -104,13 +106,34 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 	).WithResolver(tracer)
 	r.stdoutFacade = newOutputFacade(os.Stdout, emitter, "stdout")
 	r.stderrFacade = newOutputFacade(os.Stderr, emitter, "stderr")
+	var recorder *commandRecorder
+	var replayer *commandReplayer
+	if cfg.RecordCommands != "" && cfg.ReplayCommands != "" {
+		return nil, fmt.Errorf("--record-commands and --replay-commands cannot be combined")
+	}
+	if cfg.RecordCommands != "" {
+		var err error
+		recorder, err = newCommandRecorder(cfg.RecordCommands)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if cfg.ReplayCommands != "" {
+		var err error
+		replayer, err = newCommandReplayer(cfg.ReplayCommands)
+		if err != nil {
+			return nil, err
+		}
+	}
 	r.commandCtrl = &commandController{
-		emitter: emitter,
-		ctx:     ctx,
-		dir:     dir,
-		dryRun:  cfg.DryRun,
-		stdout:  r.stdoutFacade,
-		stderr:  r.stderrFacade,
+		emitter:  emitter,
+		ctx:      ctx,
+		dir:      dir,
+		dryRun:   cfg.DryRun,
+		stdout:   r.stdoutFacade,
+		stderr:   r.stderrFacade,
+		recorder: recorder,
+		replayer: replayer,
 	}
 	binds := r.taskBinds()
 	for _, path := range []string{taskPkgPath, taskPkgMod} {
@@ -124,6 +147,16 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 		return nil, err
 	}
 	return r, nil
+}
+
+func (r *Runner) Close() error {
+	if r.commandCtrl == nil {
+		return nil
+	}
+	if err := r.commandCtrl.traceErr(); err != nil {
+		return err
+	}
+	return r.commandCtrl.recorder.Close()
 }
 
 func (r *Runner) Dir() string { return r.dir }

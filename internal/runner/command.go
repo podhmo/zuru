@@ -19,10 +19,13 @@ import (
 )
 
 type commandController struct {
-	emitter *events.Emitter
-	ctx     context.Context
-	dir     string
-	dryRun  bool
+	emitter   *events.Emitter
+	ctx       context.Context
+	dir       string
+	dryRun    bool
+	recorder  *commandRecorder
+	replayer  *commandReplayer
+	recordErr error
 
 	stdout *outputFacade
 	stderr *outputFacade
@@ -129,12 +132,17 @@ type observedCmd struct {
 	task         string
 	cmd          *exec.Cmd
 
-	mu      sync.Mutex
-	started bool
-	ended   bool
-	outW    *commandStreamWriter
-	errW    *commandStreamWriter
-	start   time.Time
+	mu            sync.Mutex
+	started       bool
+	ended         bool
+	outW          *commandStreamWriter
+	errW          *commandStreamWriter
+	start         time.Time
+	recOut        *syncBuffer
+	recErr        *syncBuffer
+	replay        *recordedCommand
+	replayErr     error
+	replayWritten bool
 }
 
 func (c *commandController) newObserved(argv []string, ctx context.Context, inv invocation) *observedCmd {
@@ -182,8 +190,10 @@ func (c *observedCmd) prepare() *exec.Cmd {
 	cmd.Dir = c.ctrl.resolveDir(c.Dir)
 	cmd.Env = c.Env
 	cmd.Stdin = c.Stdin
-	cmd.Stdout = c.wrapStream(c.Stdout, "stdout")
-	cmd.Stderr = c.wrapStream(c.Stderr, "stderr")
+	c.recOut = &syncBuffer{}
+	c.recErr = &syncBuffer{}
+	cmd.Stdout = captureWriter(c.wrapStream(c.Stdout, "stdout"), c.recOut)
+	cmd.Stderr = captureWriter(c.wrapStream(c.Stderr, "stderr"), c.recErr)
 	return cmd
 }
 
@@ -207,11 +217,39 @@ func (c *observedCmd) emitStart(capture string) {
 	c.ctrl.increment()
 	c.start = time.Now()
 	c.ctrl.emitter.EmitContext("cmd.start", c.spanID, c.parentSpanID, c.task, map[string]any{
-		"argv":    append([]string(nil), c.Args...),
-		"dir":     c.ctrl.displayDir(c.Dir),
-		"capture": capture,
-		"dry_run": c.ctrl.dryRun,
+		"argv":         append([]string(nil), c.Args...),
+		"dir":          c.ctrl.displayDir(c.Dir),
+		"capture":      capture,
+		"dry_run":      c.ctrl.dryRun,
+		"command_mode": c.ctrl.mode(),
 	})
+}
+
+func (c *commandController) noteRecordError(err error) {
+	if err == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.recordErr == nil {
+		c.recordErr = err
+	}
+	c.mu.Unlock()
+}
+
+func (c *commandController) traceErr() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.recordErr
+}
+
+func (c *commandController) mode() string {
+	if c.recorder != nil {
+		return "record"
+	}
+	if c.replayer != nil {
+		return "replay"
+	}
+	return "real"
 }
 
 func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
@@ -225,6 +263,18 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 	}
 	c.ended = true
 	c.mu.Unlock()
+	if c.ctrl.recorder != nil && !c.ctrl.dryRun {
+		if code, completed := exitCodeOf(err); completed {
+			var out, errout string
+			if c.recOut != nil {
+				out = c.recOut.String()
+			}
+			if c.recErr != nil {
+				errout = c.recErr.String()
+			}
+			c.ctrl.noteRecordError(c.ctrl.recorder.Record(c, out, errout, code))
+		}
+	}
 	if c.outW != nil {
 		c.outW.flush()
 		stdoutBytes = c.outW.byteCount()
@@ -233,6 +283,12 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 	if c.errW != nil {
 		c.errW.flush()
 		stderrBytes = c.errW.byteCount()
+	}
+	if c.recOut != nil {
+		stdoutBytes = int64(len(c.recOut.String()))
+	}
+	if c.recErr != nil {
+		stderrBytes = int64(len(c.recErr.String()))
 	}
 	status := "ok"
 	cancelled := c.cancelled()
@@ -255,9 +311,16 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		if errors.As(err, &ee) {
 			data["exit_code"] = ee.ExitCode()
 		}
+		if c.replay != nil {
+			data["exit_code"] = c.replay.ExitCode
+		}
 		kind := "command"
 		if cancelled {
 			kind = "cancellation"
+		}
+		var re *replayError
+		if errors.As(err, &re) {
+			kind = "replay"
 		}
 		for k, v := range events.ErrorData(kind, strings.Join(c.Args, " "), err) {
 			data[k] = v
@@ -266,6 +329,33 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		data["exit_code"] = 0
 	}
 	c.ctrl.emitter.EmitContext("cmd.end", c.spanID, c.parentSpanID, c.task, data)
+}
+
+func (c *observedCmd) lookupReplay() error {
+	rec, err := c.ctrl.replayer.Lookup(c.Args, c.ctrl.resolveDir(c.Dir))
+	if err != nil {
+		return err
+	}
+	c.replay = &rec
+	c.replayErr = replayCommandError(rec)
+	c.recOut = &syncBuffer{}
+	c.recErr = &syncBuffer{}
+	_, _ = c.recOut.Write([]byte(rec.Stdout))
+	_, _ = c.recErr.Write([]byte(rec.Stderr))
+	return nil
+}
+
+func (c *observedCmd) writeReplayOutput(exposeStdout bool) {
+	if c.replay == nil || c.replayWritten {
+		return
+	}
+	c.replayWritten = true
+	if exposeStdout && c.Stdout != nil && c.replay.Stdout != "" {
+		_, _ = c.wrapStream(c.Stdout, "stdout").Write([]byte(c.replay.Stdout))
+	}
+	if c.Stderr != nil && c.replay.Stderr != "" {
+		_, _ = c.wrapStream(c.Stderr, "stderr").Write([]byte(c.replay.Stderr))
+	}
 }
 
 func (c *observedCmd) cancelled() bool {
@@ -288,6 +378,15 @@ func (c *observedCmd) Run() error {
 		c.emitEnd(nil, 0)
 		return nil
 	}
+	if c.ctrl.replayer != nil {
+		if err := c.lookupReplay(); err != nil {
+			c.emitEnd(err, 0)
+			return err
+		}
+		c.writeReplayOutput(true)
+		c.emitEnd(c.replayErr, 0)
+		return c.replayErr
+	}
 	cmd := c.prepare()
 	err := cmd.Run()
 	c.emitEnd(err, 0)
@@ -307,6 +406,14 @@ func (c *observedCmd) Start() error {
 		c.emitEnd(nil, 0)
 		return nil
 	}
+	if c.ctrl.replayer != nil {
+		if err := c.lookupReplay(); err != nil {
+			c.emitEnd(err, 0)
+			return err
+		}
+		c.writeReplayOutput(true)
+		return nil
+	}
 	cmd := c.prepare()
 	if err := cmd.Start(); err != nil {
 		c.emitEnd(err, 0)
@@ -322,6 +429,14 @@ func (c *observedCmd) Wait() error {
 			return errors.New("exec: not started")
 		}
 		return nil
+	}
+	if c.ctrl.replayer != nil {
+		if c.replay == nil {
+			return errors.New("exec: not started")
+		}
+		c.writeReplayOutput(true)
+		c.emitEnd(c.replayErr, 0)
+		return c.replayErr
 	}
 	if c.cmd == nil {
 		return errors.New("exec: not started")
@@ -347,9 +462,18 @@ func (c *observedCmd) Output() ([]byte, error) {
 		c.emitEnd(nil, 0)
 		return []byte{}, nil
 	}
+	if c.ctrl.replayer != nil {
+		if err := c.lookupReplay(); err != nil {
+			c.emitEnd(err, 0)
+			return nil, err
+		}
+		c.writeReplayOutput(false)
+		c.emitEnd(c.replayErr, 0)
+		return []byte(c.replay.Stdout), c.replayErr
+	}
 	cmd := c.prepare()
 	var out bytes.Buffer
-	cmd.Stdout = &out
+	cmd.Stdout = captureWriter(&out, c.recOut)
 	err := cmd.Run()
 	c.emitEnd(err, int64(out.Len()))
 	return out.Bytes(), exitErr(err, strings.Join(c.Args, " "))
@@ -374,10 +498,19 @@ func (c *observedCmd) CombinedOutput() ([]byte, error) {
 		c.emitEnd(nil, 0)
 		return []byte{}, nil
 	}
+	if c.ctrl.replayer != nil {
+		if err := c.lookupReplay(); err != nil {
+			c.emitEnd(err, 0)
+			return nil, err
+		}
+		c.writeReplayOutput(false)
+		c.emitEnd(c.replayErr, 0)
+		return []byte(c.replay.Stdout + c.replay.Stderr), c.replayErr
+	}
 	cmd := c.prepare()
 	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	cmd.Stdout = captureWriter(&out, c.recOut)
+	cmd.Stderr = captureWriter(&out, c.recErr)
 	err := cmd.Run()
 	c.emitEnd(err, int64(out.Len()))
 	return out.Bytes(), exitErr(err, strings.Join(c.Args, " "))
