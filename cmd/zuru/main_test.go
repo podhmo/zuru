@@ -1148,3 +1148,30 @@ func Trap() { missingHelper() }
 		})
 	}
 }
+
+func TestTaskOutputTrimsOneTrailingNewline(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default logs captured output.
+func Default() error {
+    out, err := task.Output("printf", "a\n\n")
+    if err != nil { return err }
+    task.Log("len", len(out), int(out[len(out)-1]))
+    return nil
+}
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 1 || logs[0].Data["message"] != "len 2 10" {
+		t.Fatalf("output newline mismatch: %#v", logs)
+	}
+}

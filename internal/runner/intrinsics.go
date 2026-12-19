@@ -109,7 +109,7 @@ func (r *Runner) outputHelperCommand(v runtime.VMCaller, argv []string) (string,
 	cmd := r.commandCtrl.newObserved(argv, nil, invocation{spanID: spanID, task: taskName})
 	cmd.Stderr = r.stderrFacade
 	out, err := cmd.Output()
-	return strings.TrimRight(string(out), "\n"), err
+	return strings.TrimSuffix(string(out), "\n"), err
 }
 
 func notImplementedIntrinsic(name string) func(runtime.VMCaller, []runtime.Value) (runtime.Value, error) {
