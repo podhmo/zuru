@@ -33,10 +33,11 @@ type Runner struct {
 	stdoutFacade *outputFacade
 	stderrFacade *outputFacade
 
-	mu        sync.Mutex
-	current   invocation
-	depStates map[string]*depState
-	waits     map[*runtime.Task]*depState
+	mu          sync.Mutex
+	current     invocation
+	invocations map[*runtime.Task]invocation
+	depStates   map[string]*depState
+	waits       map[*runtime.Task]*depState
 }
 
 type invocation struct {
@@ -83,14 +84,15 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 	}
 	tracer := &tracingResolver{inner: inner, emitter: emitter, declared: declared}
 	r := &Runner{
-		emitter:   emitter,
-		files:     absFiles,
-		dir:       dir,
-		scans:     scans,
-		tasks:     map[string]TaskInfo{},
-		dryRun:    cfg.DryRun,
-		depStates: map[string]*depState{},
-		waits:     map[*runtime.Task]*depState{},
+		emitter:     emitter,
+		files:       absFiles,
+		dir:         dir,
+		scans:       scans,
+		tasks:       map[string]TaskInfo{},
+		dryRun:      cfg.DryRun,
+		depStates:   map[string]*depState{},
+		waits:       map[*runtime.Task]*depState{},
+		invocations: map[*runtime.Task]invocation{},
 	}
 	scriptOutput := events.Writer{Emitter: emitter, Stream: "stdout"}
 	r.engine = minigo.NewEngine(dir,
@@ -244,9 +246,47 @@ func (r *Runner) clearCurrent() {
 	r.mu.Unlock()
 }
 
+func (r *Runner) setTaskInvocation(t *runtime.Task, in invocation) {
+	r.mu.Lock()
+	r.invocations[t] = in
+	r.mu.Unlock()
+}
+
+func (r *Runner) withInvocation(v runtime.VMCaller, in invocation, fn func() (runtime.Value, error)) (runtime.Value, error) {
+	if t := v.Task(); t != nil {
+		r.mu.Lock()
+		prev, hadPrev := r.invocations[t]
+		r.invocations[t] = in
+		r.mu.Unlock()
+		defer func() {
+			r.mu.Lock()
+			if hadPrev {
+				r.invocations[t] = prev
+			} else {
+				delete(r.invocations, t)
+			}
+			r.mu.Unlock()
+		}()
+		return fn()
+	}
+	r.mu.Lock()
+	prev := r.current
+	r.current = in
+	r.mu.Unlock()
+	defer r.setCurrent(prev)
+	return fn()
+}
+
 func (r *Runner) currentInvocation(v runtime.VMCaller) (spanID, taskName string) {
 	r.mu.Lock()
 	in := r.current
+	if v != nil {
+		if t := v.Task(); t != nil {
+			if depIn, ok := r.invocations[t]; ok {
+				in = depIn
+			}
+		}
+	}
 	r.mu.Unlock()
 	return in.spanID, in.task
 }

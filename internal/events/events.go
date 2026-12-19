@@ -60,6 +60,11 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 	if data == nil {
 		data = map[string]any{}
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return
+	}
 	ev := Event{
 		V:            SchemaVersion,
 		Seq:          e.seq.Add(1),
@@ -70,11 +75,6 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 		ParentSpanID: parentSpanID,
 		Task:         task,
 		Data:         data,
-	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if e.closed {
-		return
 	}
 	// The stream contract favors a completed line over failing the task:
 	// JSONL consumers cannot act on an event that never reached stdout.
