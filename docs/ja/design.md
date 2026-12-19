@@ -350,7 +350,7 @@ stderr facade は minigo internal の stdout facade を真似て、`*os.File` �
 
 observed command は `*exec.Cmd` 互換の見た目を持つ host object として実装する。fixture では `Run` / `Output` / `Start` / `Wait`、`Dir` / `Env` / `Stdout` / `Stderr` field mutation、`CommandContext` replacement、`APIType` による `%T` 表示を確認した。一方、`Process` / `ProcessState` / pipe API / in-flight cancellation / platform-specific fields は未検証なので、初期版は対応 surface を明示し、未対応 member は silent fallback せず error にする。minigo 側の不足があれば zuru 側で無理に workaround せず、必要な upstream change として分ける。
 
-file mutation には central hook がない。selected package-level mutator (`os.WriteFile` / `Mkdir` / `Create` / `Rename` / `Remove`) と constructor が返す file facade は event 化できるが、patch していない `os.OpenFile` のような mutator は silent に bypass される。したがって zuru は filesystem effect の全量 capture を保証しない。dry-run/trace mode で観測する mutator set を明示し、coverage policy は open question `file-effect-coverage-policy` で決める。
+file mutation には central hook がない。初期 zuru は high-value mutator の explicit coverage に留め、全量保証のための minigo upstream hook / complete facade layer は foundation の blocker にしない。対象は package-level filesystem mutator (`Chmod`, `Create`, `CreateTemp`, `Link`, `Mkdir`, `MkdirAll`, `MkdirTemp`, `OpenFile`, `Remove`, `RemoveAll`, `Rename`, `Symlink`, `Truncate`, `WriteFile`) と environment/process-state mutator (`Chdir`, `Clearenv`, `Setenv`, `Unsetenv`) を優先する。patch した package-level API は source-interpreted package 経由でも観測できるが、patch していない API、`OpenFile` / `Create` が返す file handle の method call、host-internal code、subprocess 内部の mutation は coverage 外である。event/data/docs に selected coverage であることを出し、filesystem mutation の全量 capture を保証しない。検証は [file effect coverage policy の検証](../sketch/ja/2026-12-19-file-effect-coverage.md) に記録した。
 
 保証範囲は次の通り。
 
@@ -406,6 +406,7 @@ dry-run も通常 run と同じ JSONL schema を使う。人間向けの `echo c
 - 実行しない command/effect は `cmd.end` / `effect.end` に `status:"skipped"` を出す
 - file read、control flow、`task.Target` は実際に実行し、現在の filesystem state に基づく分岐を観測できるようにする
 - `task.Output` のように実行しないと値を返せないものは空文字を返す。このため output に依存する分岐は real run と違い得ることを contract に書く
+- file mutation の dry-run coverage は selected package-level mutator に限る。`Create` / `OpenFile` のように returned file handle を後続処理が使う API は、型互換な fake handle を安全に返せないため、初期版では unsupported / conservative fallback にし、skipped effect を成功したかのように見せない
 
 direct `os/exec` も observed command が dry-run mode を理解するため、Taskfile が `task.*` helper を使わず `exec.Command` を直接使っても planned command は event に残る。
 
@@ -458,10 +459,10 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - error taxonomy test: parse/load error、trap code、panic、task error return、cancellation が error object kind と exit status に写像される
 - dependency test: dedup、parallel/serial、cycle が deadlock せず error になる
 - output capture test: `fmt.Println`、`os.Stdout`、`task.Log`、`task.Run`、direct `exec.Command`
-- dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る
+- dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る。coverage 外の returned-handle mutation を成功したかのように見せない
 - cwd test: 相対 path が Taskfile directory に固定される
 - file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない
-- load trace test: entry file set、declared imports、materialized source package、host-internal load classification が event に出る
+- load trace test: entry file set、declared imports、materialized source package、host/internal/ambiguous load classification が event に出る
 - init mode test: `run` は GoCompatibleInit で package init を実行し、inspection/list は init を実行しない
 - module-less directory test: Go module を持たない directory でも実行できることを確認する
 - tooling test: `-tags task` で zuru dependency missing と helper collision が type-check error になり、`zuru doctor` が module/tag/dependency の状態を説明する
@@ -474,9 +475,9 @@ event schema は additive change を許し、既存 field の意味変更や削�
 ## 17. 実装の段階
 
 1. **foundation**: repository scaffold、go.mod、`cmd/zuru`、`internal/events`、最小 runner、`task` stub package。`list` / `run` / structured lifecycle event / logical load trace。
-2. **effect boundary**: script output capture、`task.Sh` / `Run` / `Output`、direct `os/exec` interception、command output events、embedded command controller。
+2. **effect boundary**: script output capture、`task.Sh` / `Run` / `Output`、direct `os/exec` interception、command output events、embedded command controller、selected `os` mutator coverage。
 3. **dependency runtime**: `Deps` / `SerialDeps` / `F`、dedup、cycle、dependency graph events。
-4. **dry-run**: os mutator と observed command の dry-run。同じ schema で skipped status を出す。
+4. **dry-run**: selected os mutator と observed command の dry-run。同じ schema で skipped status を出し、coverage 外の returned-handle API は conservative fallback にする。
 5. **hardening**: cancellation、structured error、module-less execution、version metadata、command record/replay、integration tests。
 6. **later**: in-process namespace API、`zuru init` / `doctor`、typed task args、up-to-date 判定の強化。
 
