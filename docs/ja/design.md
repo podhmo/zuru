@@ -56,6 +56,7 @@ zuru は example の実行 model は再利用しつつ、output model と packag
 - dependency の並列実行、直列実行、dedup、cycle 検出
 - Taskfile directory を virtual cwd とする実行
 - stdout を canonical JSONL event stream とする CLI
+- entry file set / declared imports / materialized source package の load trace
 - script 出力、task log、子 process 出力の event 化
 - dry-run を同じ event schema で表現する
 - command execution layer に埋め込んだ record/replay fake
@@ -70,6 +71,7 @@ zuru は example の実行 model は再利用しつつ、output model と packag
 - remote execution、distributed cache
 - shell の完全な再実装
 - untrusted script の sandbox。Taskfile は信頼済み build script として扱う
+- package initialization の抑制。listed file の `init` は Go と同じく実行する
 - go-task / mage の全機能互換
 
 ## 5. 全体構造
@@ -136,6 +138,8 @@ generic function、method、非 exported function、string 以外の引数、err
 
 zuru は example の `LoadDirScope` ベースの sibling 自動取り込みをそのまま採用しない。example は directory 内の same-package sibling を build constraint を無視して読むが、実用 repository では `Taskfile.go` を project root に置いたとき unrelated な application source まで読み込み得るためである。
 
+ここで問題にするのは `init` が実行されること自体ではない。explicit file set でも、明示した file の `init` は実行される。問題は invocation から実際の loading scope を説明できず、unrelated file の parse/index/init が暗黙に混入することである。
+
 代わりに go-run-style の explicit file set にする。
 
 - default は `./Taskfile.go` 1ファイルだけ
@@ -150,7 +154,24 @@ zuru は example の `LoadDirScope` ベースの sibling 自動取り込みを�
 
 explicit file set の検証は [file loading scope の比較](../sketch/ja/2026-12-19-file-loading-scope.md) に記録した。
 
-### 6.2 subdirectory task
+### 6.2 load trace
+
+zuru は loading scope を invocation だけで推測させず、logical load trace として JSONL event に出す。raw resolver event の生転写ではなく、declared dependency と実際の materialization を分ける。
+
+- `load.entry` を task 実行前に出す。`data.files` は CLI `-f` で確定した entry file set、`data.declared_imports` は file ごとの static import scan、`data.mode` は `explicit-file-set` とする
+- `load.package` を source package が materialize された時点で出す。`data` には requested import path、resolved import path、from dir、files、resolver operation、origin を入れる
+- single file の `RunFiles` が `LocateDir`、multi file が `LocateFiles` という minigo 上の差は zuru 側で正規化し、利用者には同じ `load.entry` semantics で見せる
+- host-bound import (`fmt` など) は source resolver に現れない。declared imports 側で `resolution: host-bound` と分類できる範囲は分類する
+- host binding の内部都合で source interpretation される package (`io/fs` など) は user import ではないが実際には load される。隠さず、`origin: host-internal` または `unknown` として区別する。ただし origin は最初の load trigger であり、cache 済み package を user import が後から利用しても新しい `load.package` は出ない。usage 判定は declared imports と join する
+- unused function の中だけで使われる import は lazy materialization されないことがある。`load.package` は実際に load されたものだけを示し、potential dependency は static import scan 側で見る
+- `load.package` は初期版では run-level event とし、task attribution を保証しない。lazy import は任意の task goroutine から起動され得る一方、minigo v0.1.0 の import loader は caller context を伝えないため、trigger task を確実には復元できない
+- package initialization 自体は抑制しない。listed file の `init` は Go と同じく実行される。init start/end の厳密な trace は minigo public API に hook がないため、初期 scope には入れない
+
+`LoadDirScope` は entry file selection が resolver を通らないため、wrapper resolver では entry scope の load trace を作れない。成功後の `pkg.GoFiles` は読めるが、parse/index error 時には失われる。これも zuru が automatic sibling loading を採らない理由である。
+
+load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trace.md) に記録した。
+
+### 6.3 subdirectory task
 
 subdirectory task の扱いは目的別に分ける。検証は [subdirectory task の呼び方](../sketch/ja/2026-12-19-subdirectory-tasks.md) に記録した。
 
@@ -253,6 +274,8 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 | `task.end` | task 終了 | status、duration_ms、error object |
 | `task.skip` | dedup 済み dependency を skip | name、key、reason |
 | `dep.edge` | dependency graph の edge 登録 | parent task、dependency task、mode (`parallel` / `serial`)、key |
+| `load.entry` | entry file set の確定 | files、declared imports、mode |
+| `load.package` | source package の materialization | requested/resolved import path、from dir、files、origin |
 | `cmd.start` | subprocess 開始または dry-run 予定 | argv または shell line、dir、capture、dry_run |
 | `cmd.stdout` | subprocess stdout の chunk/line | text、stream metadata |
 | `cmd.stderr` | subprocess stderr の chunk/line | text、stream metadata |
@@ -406,6 +429,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る
 - cwd test: 相対 path が Taskfile directory に固定される
 - file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない
+- load trace test: entry file set、declared imports、materialized source package、host-internal load classification が event に出る
 - module-less directory test: Go module を持たない directory でも実行できることを確認する
 - record/replay test: real command trace から captured output に依存する branch と結合結果を再現し、unmatched command が strict failure になる
 - cancellation test: interrupt 時に stream が `cancelled` で閉じる
@@ -414,7 +438,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 
 ## 17. 実装の段階
 
-1. **foundation**: repository scaffold、go.mod、`cmd/zuru`、`internal/events`、最小 runner、`task` stub package。`list` / `run` / structured lifecycle event。
+1. **foundation**: repository scaffold、go.mod、`cmd/zuru`、`internal/events`、最小 runner、`task` stub package。`list` / `run` / structured lifecycle event / logical load trace。
 2. **effect boundary**: script output capture、`task.Sh` / `Run` / `Output`、direct `os/exec` interception、command output events、embedded command controller。
 3. **dependency runtime**: `Deps` / `SerialDeps` / `F`、dedup、cycle、dependency graph events。
 4. **dry-run**: os mutator と observed command の dry-run。同じ schema で skipped status を出す。
@@ -426,6 +450,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - `os.Stderr` facade は `*os.File` を期待する script operation と衝突する可能性がある。stdout は minigo v0.1.0 の facade を利用できるが、stderr 側で衝突した場合は zuru 内に複雑な例外処理を増やさず、minigo への upstream change を検討する。
 - `exec.Cmd` 互換 proxy は public field と method surface が広い。初期版は task runner で使われる主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdout`, `Stderr`, `Stdin`) に限定し、未対応 member は silent fallback せず error にする。
 - minigo の host value reflection で不足が見つかった場合、zuru 内に複雑な workaround を置かず、minigo upstream の課題として分離する。
+- load trace の raw resolver event は host-internal source load (`io/fs` など) を含み、host-bound import を含まない。classification heuristic が不十分な場合は zuru 内で曖昧さを隠さず、minigo upstream の tracing hook を検討する。
 - record fixture は captured stdout/stderr を保存するため secret を残しやすい。通常 output とは分離するが、redaction/retention policy は open question とする。
 
 ## 19. 設計上の確定事項
@@ -434,6 +459,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - human-readable rendering は zuru の主出力に混ぜない
 - task model は mage-like な Go function で、YAML DSL にはしない
 - Taskfile は trusted code で、sandbox を目的にしない
+- `init` の実行自体は防がない。loading scope は explicit input と logical load trace で説明可能にする
 - example の effect-boundary idea は維持するが、dry-run の文字列ではなく structured event を出す
 - command fake は外部 wrapper ではなく zuru の command execution layer に埋め込む
 - public API は `task` package に限定し、runner internals は自由に変えられるようにする

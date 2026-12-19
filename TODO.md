@@ -3,10 +3,11 @@
 ## To Be Implemented
 
 - [ ] **foundation を実装する** — `cmd/zuru`、`internal/events`、最小 runner、`task` stub package を作り、`list` / `run` / lifecycle event を成立させる。設計は [docs/ja/design.md](docs/ja/design.md) の §17 の stage 1。
+- [ ] **load trace を実装する** — entry file set、declared imports、materialized source package、host/internal classification を `load.entry` / `load.package` event として出す。設計は [docs/ja/design.md](docs/ja/design.md) の §6.2、検証は [docs/sketch/ja/2026-12-19-load-trace.md](docs/sketch/ja/2026-12-19-load-trace.md)。
 - [ ] **effect boundary を実装する** — script output、`task.Sh` / `Run` / `Output`、direct `os/exec` interception、embedded command controller を JSONL event に接続する。設計は [docs/ja/design.md](docs/ja/design.md) の §10。
 - [ ] **dependency runtime を実装する** — `Deps` / `SerialDeps` / `F`、dedup、cycle 検出、dependency graph events を実装する。設計は [docs/ja/design.md](docs/ja/design.md) の §11。
 - [ ] **dry-run を実装する** — os mutator と observed command の skipped effect を通常 run と同じ JSONL schema で出す。設計は [docs/ja/design.md](docs/ja/design.md) の §12。
 - [ ] **hardening を実装する** — cancellation、structured error、module-less execution、version metadata、command record/replay、integration tests を整える。設計は [docs/ja/design.md](docs/ja/design.md) の §17。
 - [x] **command fake/spy/trace の実現方式を検証する** — zuru の command execution layer に fake を埋め込み、record した trace で script の結合結果を replay できるか実験する。結果は `experiments/command-fake-trace/` と `docs/sketch/ja/` に残す。
 - [x] **subdirectory task の呼び方を調査する** — minigo の file/package loading で何ができるかを整理し、subdirectory 側 task を呼ぶ方式の候補と弊害を比較する。結果は `experiments/` と `docs/sketch/ja/` に残す。
-- [ ] **minigo CLI と minigo-agent-guide skill を導入する** — `minigo` command を install し、zuru 開発で guide skill を使えるようにする。実際に使って得た skill feedback も集める。これは別 PR にする。
+- [ ] **minigo-agent-guide skill の feedback を集める** — zuru 開発で guide skill を使いながら、不足や誤りを upstream への feedback として記録する。CLI と skill の導入は [PR #4](https://github.com/podhmo/zuru/pull/4) で済。
