@@ -71,7 +71,7 @@ zuru は example の実行 model は再利用しつつ、output model と packag
 - remote execution、distributed cache
 - shell の完全な再実装
 - untrusted script の sandbox。Taskfile は信頼済み build script として扱う
-- package initialization の抑制。listed file の `init` は Go と同じく実行する
+- 通常 `run` での package initialization 抑制。listed file の `init` は Go と同じく実行し、`LazyInit` を run mode にしない
 - go-task / mage の全機能互換
 
 ## 5. 全体構造
@@ -165,11 +165,11 @@ zuru は loading scope を invocation だけで推測させず、logical load tr
 - host binding の内部都合で source interpretation される package (`io/fs` など) は user import ではないが実際には load される。隠さず、`origin: host-internal` または `unknown` として区別する。ただし origin は最初の load trigger であり、cache 済み package を user import が後から利用しても新しい `load.package` は出ない。usage 判定は declared imports と join する
 - unused function の中だけで使われる import は lazy materialization されないことがある。`load.package` は実際に load されたものだけを示し、potential dependency は static import scan 側で見る
 - `load.package` は初期版では run-level event とし、task attribution を保証しない。lazy import は任意の task goroutine から起動され得る一方、minigo v0.1.0 の import loader は caller context を伝えないため、trigger task を確実には復元できない
-- package initialization 自体は抑制しない。listed file の `init` は Go と同じく実行される。init start/end の厳密な trace は minigo public API に hook がないため、初期 scope には入れない
+- package initialization 自体は抑制しない。listed file の `init` は Go と同じく実行される。minigo には `WithInitMode` / `LazyInit` があるが、これは inspection/tool 向けで、通常 `run` に使うと uninitialized package state を観測し得る。zuru の `run` は `GoCompatibleInit` を使う。init start/end の厳密な trace は minigo public API に hook がないため、初期 scope には入れない
 
 `LoadDirScope` は entry file selection が resolver を通らないため、wrapper resolver では entry scope の load trace を作れない。成功後の `pkg.GoFiles` は読めるが、parse/index error 時には失われる。これも zuru が automatic sibling loading を採らない理由である。
 
-load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trace.md) に記録した。
+load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trace.md)、`InitMode` の検証は [minigo InitMode の検証](../sketch/ja/2026-12-19-init-mode.md) に記録した。
 
 ### 6.3 subdirectory task
 
@@ -430,6 +430,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - cwd test: 相対 path が Taskfile directory に固定される
 - file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない
 - load trace test: entry file set、declared imports、materialized source package、host-internal load classification が event に出る
+- init mode test: `run` は GoCompatibleInit で package init を実行し、inspection/list は init を実行しない
 - module-less directory test: Go module を持たない directory でも実行できることを確認する
 - record/replay test: real command trace から captured output に依存する branch と結合結果を再現し、unmatched command が strict failure になる
 - cancellation test: interrupt 時に stream が `cancelled` で閉じる

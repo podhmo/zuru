@@ -41,7 +41,7 @@ minigo v0.1.0 でも load trace はかなり実現できる。`Engine.WithResolv
 2. 実際に materialize された source package と file set
 3. host-bound import / host-internal source load / user source import の区別
 
-package initialization の hook は minigo v0.1.0 の public API inventory では見つからなかった。ただし `init` 自体は trusted task code の通常動作なので、初期設計で必須なのは init suppression ではなく load scope の観測である。init の厳密な開始/終了 trace が必要になった場合は別途 upstream hook を検討する。
+minigo v0.1.0 には `WithInitMode` / `LazyInit` があるが、これは init tracing hook ではなく、通常実行に使うと uninitialized package state を観測し得る inspection/tool 向け mode だった。`init` 自体は trusted task code の通常動作なので、初期設計で必須なのは init suppression ではなく load scope の観測である。init の厳密な開始/終了 trace が必要になった場合は別途 upstream hook を検討する。`InitMode` の検証は [minigo InitMode の検証](2026-12-19-init-mode.md) に記録した。
 
 ## 方法
 
@@ -127,4 +127,4 @@ unused function の実験では、`subpkg` を import する function が実行�
 
 - zuru 本体に logical load trace event を実装する。entry file set、declared imports、materialized source package、host/internal classification を JSONL に出す作業は `TODO.md` に追加する。
 - host-bound import の materialization と host-internal source load を public API だけで完全に分類できるかは未確定である。`io/fs` のような internal load の扱い、必要なら minigo upstream hook の要否を open question に残す。
-- package initialization の開始/終了を厳密に trace する hook は public API inventory では見つからなかった。init 自体は初期版では抑制しないが、debugging 用に init event が必要かは必要になった時点で別途判断する。
+- `WithInitMode` は挙動調整 option であり、package initialization の開始/終了を観測する tracing hook ではない。init 自体は初期版では抑制しないが、debugging 用に init event が必要かは必要になった時点で別途判断する。
