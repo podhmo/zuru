@@ -318,7 +318,8 @@ event を JSON object にできても、並列実行時に「どの task が出�
 
 - `task.start` / `task.end` / `cmd.*` / `dep.edge` は scheduler と observed command が span を作るので正確に attribution できる
 - `task.Log` は intrinsic 呼び出し時に実行中 task を識別できる API として設計し、task attribution を保証する
-- `fmt.Println` や direct `os.Stdout` write は、minigo v0.1.0 の output boundary が caller task context を writer に渡さないため、並列 task 内では run-level event として扱う。`task` / `span_id` が付かないのは仕様である
+- `fmt.Println` や direct `os.Stdout` / `os.Stderr` write は、minigo v0.1.0 の output boundary が caller task context を writer に渡さないため、並列 task 内では run-level event として扱う。`task` / `span_id` が付かないのは仕様である
+- builtin `print` / `println` は minigo v0.1.0 が host process stderr へ直接書くため、zuru の emitter に入らない。process-wide stderr capture は attribution を壊すので通常実装にしない。upstream の扱いは [minigo#1566](https://github.com/podhmo/minigo/issues/1566) を追う
 - 単一 task しか実行していない場合でも、推測による attribution は行わない。structured logging が必要な script は `task.Log` を使う
 - task-aware output context は minigo upstream の改善候補とし、入った場合に schema 変更不要で `span_id` / `task` を追加する
 
@@ -326,22 +327,24 @@ event を JSON object にできても、並列実行時に「どの task が出�
 
 「出力を全部 JSONL にする」を実現する上で最重要なのは、script が zuru の emitter を bypass しないことである。example では `fmt.Println` と `os.Stdout` 経由の write は runner の stdout writer に向くが、それは生テキスト stream であり、event 化されていない。さらに `os.Stderr` は real file のままで、direct write や `cmd.Stderr = os.Stderr` を持つ子 process は host process の stderr に直通する。zuru では stdout/stderr の両方を初期要件として emitter に集約する。
 
-実装方針は次の順で検証する。minigo v0.1.0 にはすでに `os.Stdout` を engine configured output に向ける facade があるため、stdout の byte stream は `minigo.WithOutput` に渡す writer で capture できる。stderr には同等の abstraction がないため、zuru 側で補う。
+実装方針は [output interception surface の検証](../sketch/ja/2026-12-19-output-interception-surface.md) で確認した通り、次の順で実装する。minigo v0.1.0 にはすでに `os.Stdout` を engine configured output に向ける facade があるため、stdout の byte stream は `minigo.WithOutput` に渡す writer で capture できる。stderr には同等の abstraction がないため、zuru 側で補う。builtin `print` / `println` だけは script-visible binding を通らず、minigo v0.1.0 では zuru 側で capture できない。
 
-1. `fmt` / `print` / direct `os.Stdout` write は `minigo.WithOutput` に渡す JSONL event writer に集約する
+1. `fmt` / direct `os.Stdout` write は `minigo.WithOutput` に渡す JSONL event writer に集約する
 2. interpreted `os` package の `Stderr` symbol を、同様の event writer に forward する facade に差し替える
-3. `exec.Command` を observed command factory に差し替え、`Run` / `Start` / `Output` / `CombinedOutput` の lifecycle event を出す
-4. observed command は direct `exec.Command` の Go semantics を保持する。`cmd.Stdout` / `cmd.Stderr` に script-visible stdio facade が設定された場合は event writer 側へ流れ、未設定なら Go と同じく output を外部へ出さない
+3. `exec.Command` と `exec.CommandContext` を observed command factory に差し替え、`Run` / `Start` / `Wait` / `Output` / `CombinedOutput` の lifecycle event を出す
+4. observed command は direct `exec.Command` の Go semantics を主要 surface の範囲で保持する。`cmd.Dir` / `cmd.Env` / `cmd.Stdout` / `cmd.Stderr` の field mutation を受け取り、stdio facade が設定された場合は event writer 側へ流す。未設定なら Go と同じく output を外部へ出さない
 5. `task.Sh` / `task.Run` / `task.RunIn` は最初から observed command を使い、明示的に zuru の output stream へ接続する
 
-stderr facade は minigo internal の stdout facade を真似て、`*os.File` を embed しつつ `Write` / `WriteString` / `ReadFrom` を event writer に forward する host object として実装する。zuru から minigo internal package は import できないが、必要な surface は小さい。型表示や host unwrap が不足する場合は workaround を増やさず、minigo 側に stderr facade を upstream する選択肢を取る。
+stderr facade は minigo internal の stdout facade を真似て、`*os.File` を embed しつつ `Write` / `WriteString` / `ReadFrom` を event writer に forward する host object として実装する。fixture では direct write、`fmt.Fprint(os.Stderr, ...)`、`cmd.Stderr = os.Stderr` を持つ子 process output を capture でき、`APIType` で `%T` を `*os.File` にできた。zuru から minigo internal package は import できないが、初期 surface は小さい。host unwrap が必要な残りの操作で不足した場合は workaround を増やさず、minigo 側に stderr facade を upstream する選択肢を取る。
 
-observed command は `*exec.Cmd` 互換の見た目を持つ host object として実装する。example の dry-run は同じ technique で `dryCmd` を返せることを確認済みである。field mutation (`cmd.Dir = ...`, `cmd.Stdout = ...`) と method call の互換性は最初の実装 spike で fixture test にする。minigo 側の不足があれば zuru 側で無理に workaround せず、必要な upstream change として分ける。
+observed command は `*exec.Cmd` 互換の見た目を持つ host object として実装する。fixture では `Run` / `Output` / `Start` / `Wait`、`Dir` / `Env` / `Stdout` / `Stderr` field mutation、`CommandContext` replacement、`APIType` による `%T` 表示を確認した。一方、`Process` / `ProcessState` / pipe API / in-flight cancellation / platform-specific fields は未検証なので、初期版は対応 surface を明示し、未対応 member は silent fallback せず error にする。minigo 側の不足があれば zuru 側で無理に workaround せず、必要な upstream change として分ける。
+
+file mutation には central hook がない。selected package-level mutator (`os.WriteFile` / `Mkdir` / `Create` / `Rename` / `Remove`) と constructor が返す file facade は event 化できるが、patch していない `os.OpenFile` のような mutator は silent に bypass される。したがって zuru は filesystem effect の全量 capture を保証しない。dry-run/trace mode で観測する mutator set を明示し、coverage policy は open question `file-effect-coverage-policy` で決める。
 
 保証範囲は次の通り。
 
 - `task.*` helper が起動する subprocess: 保証する
-- script output (`fmt.Println`、direct `os.Stdout` / `os.Stderr` write): 保証対象として実装する
+- script output (`fmt.Println`、direct `os.Stdout` / `os.Stderr` write): 保証対象として実装する。ただし builtin `print` / `println` は minigo v0.1.0 の upstream bug/limitation として保証外にする
 - interpreted `os/exec` 経由の subprocess: 保証対象として実装する
 - script が capture だけして外部に出さない data: external output ではないので通常は event 化しない
 - minigo binding を経ない host 側の内部 debug output: 出さない。出た場合は bug
@@ -450,7 +453,8 @@ event schema は additive change を許し、既存 field の意味変更や削�
 
 ## 18. 初期の実装リスク
 
-- `os.Stderr` facade は `*os.File` を期待する script operation と衝突する可能性がある。stdout は minigo v0.1.0 の facade を利用できるが、stderr 側で衝突した場合は zuru 内に複雑な例外処理を増やさず、minigo への upstream change を検討する。
+- builtin `print` / `println` は host process stderr 直通で、zuru の `os.Stderr` facade では capture できない。upstream で engine-controlled output にならない場合、zuru の output contract に例外として残る。
+- `os.Stderr` facade は basic write と command wiring では動いたが、`*os.File` を強く期待する operation では衝突する可能性がある。衝突した場合は zuru 内に複雑な例外処理を増やさず、minigo への upstream change を検討する。
 - `exec.Cmd` 互換 proxy は public field と method surface が広い。初期版は task runner で使われる主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdout`, `Stderr`, `Stdin`) に限定し、未対応 member は silent fallback せず error にする。
 - minigo の host value reflection で不足が見つかった場合、zuru 内に複雑な workaround を置かず、minigo upstream の課題として分離する。
 - load trace の raw resolver event は host-internal source load (`io/fs` など) を含み、host-bound import を含まない。classification heuristic が不十分な場合は zuru 内で曖昧さを隠さず、minigo upstream の tracing hook を検討する。
