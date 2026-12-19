@@ -7,7 +7,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
 type testEvent struct {
@@ -50,6 +52,29 @@ func eventsOfType(events []testEvent, typ string) []testEvent {
 		}
 	}
 	return out
+}
+
+type observedWriter struct {
+	mu   sync.Mutex
+	buf  bytes.Buffer
+	ch   chan struct{}
+	once sync.Once
+}
+
+func (w *observedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	n, err := w.buf.Write(p)
+	if bytes.Contains(w.buf.Bytes(), []byte(`"type":"cmd.start"`)) {
+		w.once.Do(func() { close(w.ch) })
+	}
+	return n, err
+}
+
+func (w *observedWriter) bytes() []byte {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return append([]byte(nil), w.buf.Bytes()...)
 }
 
 func writeFixture(t *testing.T, files map[string]string) string {
@@ -558,5 +583,62 @@ func Default() { task.Deps(A) }
 	errs := eventsOfType(events, "error")
 	if len(errs) != 1 || !strings.Contains(errs[0].Data["error"].(map[string]any)["message"].(string), "dependency cycle") {
 		t.Fatalf("cycle error mismatch: %#v", errs)
+	}
+}
+
+func TestCancellationClosesTaskCommandAndRun(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default sleeps.
+func Default() error { return task.Sh("sleep 5") }
+`,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &observedWriter{ch: make(chan struct{})}
+	done := make(chan int, 1)
+	go func() { done <- runMain(ctx, []string{"run", "-f", filepath.Join(dir, "Taskfile.go")}, w) }()
+	select {
+	case <-w.ch:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cmd.start was not observed")
+	}
+	cancel()
+	var code int
+	select {
+	case code = <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("runMain did not finish after cancellation")
+	}
+	if code != 130 {
+		t.Fatalf("exit code = %d, want 130", code)
+	}
+	events := decodeEvents(t, w.bytes())
+	statusOf := func(typ string) []string {
+		var out []string
+		for _, ev := range eventsOfType(events, typ) {
+			if s, ok := ev.Data["status"].(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	if got := statusOf("cmd.end"); len(got) != 1 || got[0] != "cancelled" {
+		t.Fatalf("cmd.end statuses = %#v", got)
+	}
+	if got := statusOf("task.end"); len(got) != 1 || got[0] != "cancelled" {
+		t.Fatalf("task.end statuses = %#v", got)
+	}
+	if got := statusOf("run.end"); len(got) != 1 || got[0] != "cancelled" {
+		t.Fatalf("run.end statuses = %#v", got)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "cancellation" {
+		t.Fatalf("cancellation error mismatch: %#v", errs)
 	}
 }
