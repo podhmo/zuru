@@ -62,7 +62,7 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 		checks = append(checks,
 			doctorCheck{Name: "module", Status: "warn", Message: "no go.mod found", Hint: "zuru can run module-less files, but editor and type-check support need a Go module"},
 			doctorCheck{Name: "zuru_dependency", Status: "warn", Message: "cannot inspect zuru dependency without go.mod", Hint: "require github.com/podhmo/zuru in the Taskfile module for editor support"},
-			doctorCheck{Name: "named_file_smoke", Status: "warn", Message: "go test named-file smoke check needs a Go module", Hint: "inside a module run: go test " + filepath.Base(file)},
+			doctorCheck{Name: "named_file_smoke", Status: "warn", Message: "go test named-file smoke check needs a Go module", Hint: "inside a module run: go test -run ^$ " + filepath.Base(file)},
 		)
 		return checks
 	}
@@ -83,7 +83,7 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 
 	smokeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(smokeCtx, "go", "test", filepath.Base(file))
+	cmd := exec.CommandContext(smokeCtx, "go", "test", "-run", "^$", filepath.Base(file))
 	cmd.Dir = filepath.Dir(file)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
