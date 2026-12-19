@@ -19,6 +19,8 @@ type recordedCommand struct {
 	Dir      string   `json:"dir"`
 	Stdout   string   `json:"stdout"`
 	Stderr   string   `json:"stderr"`
+	Combined string   `json:"combined,omitempty"`
+	Capture  string   `json:"capture,omitempty"`
 	ExitCode int      `json:"exit_code"`
 }
 
@@ -36,7 +38,7 @@ func newCommandRecorder(path string) (*commandRecorder, error) {
 	return &commandRecorder{c: f, enc: json.NewEncoder(f)}, nil
 }
 
-func (r *commandRecorder) Record(cmd *observedCmd, stdout, stderr string, exitCode int) error {
+func (r *commandRecorder) Record(cmd *observedCmd, stdout, stderr, combined string, exitCode int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.enc.Encode(recordedCommand{
@@ -46,6 +48,8 @@ func (r *commandRecorder) Record(cmd *observedCmd, stdout, stderr string, exitCo
 		Dir:      cmd.ctrl.resolveDir(cmd.Dir),
 		Stdout:   stdout,
 		Stderr:   stderr,
+		Combined: combined,
+		Capture:  cmd.capture,
 		ExitCode: exitCode,
 	})
 }
