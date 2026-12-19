@@ -322,7 +322,7 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		}
 		kind := "command"
 		if cancelled {
-			kind = "cancellation"
+			kind = "cancelled"
 		}
 		var re *replayError
 		if errors.As(err, &re) {
@@ -538,11 +538,10 @@ func (c *observedCmd) Environ() []string {
 }
 
 func exitErr(err error, label string) error {
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		return fmt.Errorf("%s: %w", label, err)
+	if err == nil {
+		return nil
 	}
-	return err
+	return &commandError{op: label, err: err}
 }
 
 func runtimeStrings(args []runtime.Value) ([]string, error) {
