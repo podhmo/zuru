@@ -27,7 +27,7 @@ created: 2026-12-19
 ## 残っている制限
 
 - builtin `print` / `println` は minigo#1566 の upstream 判断待ちで capture 保証外。
-- `exec.Cmd` proxy は主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdin`, `Stdout`, `Stderr`) に限定する。pipe API、`Process` / `ProcessState`、platform-specific fields は未対応。
+- `exec.Cmd` proxy は主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdin`, `Stdout`, `Stderr`) に限定する。pipe API、`Process` / `ProcessState`、platform-specific fields は未対応だが、silent fallback ではなく `no member ...` error になる。
 - filesystem effect は central hook がないため selected mutator coverage にとどまる。
 - command replay key は argv+dir+occurrence。同一 key の並行 command、stdin/env を含む key、secret redaction/retention は未確定。
 - 旧 format で記録された `CombinedOutput` fixture だけは stdout+stderr fallback になる。現行 fixture は `capture:"combined"` と combined byte stream を持つ。

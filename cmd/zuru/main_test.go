@@ -916,3 +916,39 @@ func Default() error {
 		t.Fatalf("combined replay mismatch: log=%#v trace=%q", logs, rec.Combined)
 	}
 }
+
+func TestUnsupportedExecCmdSurfaceFailsExplicitly(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		expr string
+		want string
+	}{
+		{name: "process field", expr: `task.Log("process", cmd.Process)`, want: "no member Process"},
+		{name: "stdout pipe", expr: `_, err := cmd.StdoutPipe(); task.Log("pipeerr", err)`, want: "no member StdoutPipe"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeFixture(t, map[string]string{
+				"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "os/exec"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default inspects unsupported surface.
+func Default() { cmd := exec.Command("sh", "-c", "true"); ` + tc.expr + ` }
+`,
+			})
+			code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+			if code != 1 {
+				t.Fatalf("exit code = %d, want 1", code)
+			}
+			errs := eventsOfType(events, "error")
+			if len(errs) != 1 || !strings.Contains(errs[0].Data["error"].(map[string]any)["message"].(string), tc.want) {
+				t.Fatalf("unsupported surface error mismatch: %#v", errs)
+			}
+		})
+	}
+}
