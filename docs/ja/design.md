@@ -130,6 +130,22 @@ generic function、method、非 exported function、string 以外の引数、err
 
 初期版では invocation 側の task 引数も string のまま扱う。structured parameter や JSON value を typed argument に decode する仕組みは、minigo の marshalling 境界を確認してから別途設計する。
 
+### 6.1 file loading scope
+
+zuru は example の `LoadDirScope` ベースの sibling 自動取り込みをそのまま採用しない。example は directory 内の same-package sibling を build constraint を無視して読むが、実用 repository では `Taskfile.go` を project root に置いたとき unrelated な application source まで読み込み得るためである。
+
+代わりに go-run-style の explicit file set にする。
+
+- default は `./Taskfile.go` 1ファイルだけ
+- helper を分割する場合は `-f` を repeated flag として明示する: `zuru run -f Taskfile.go -f task_helpers.go Build`
+- 明示された file は build tag で除外されていても load する。task file 群は `//go:build task` を付けて通常の `go build ./...` から外せる
+- file set は Go の file-list execution と同じく同一 directory・同一 package を前提にする
+- directory 全体や import graph の自動 discovery は初期 scope に入れない。必要なら別途 namespace / task module 設計にする
+
+`list` も `run` も同じ file set を使う。`list` は minigo で実行せず file set を parse して task shape を抽出し、`run` は同じ file set を minigo に渡す。
+
+実行そのものは Go module を要求しない。`github.com/podhmo/zuru/task` は host binding が shadow するため、module-less directory の Taskfile でも実行できる。一方、editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。初期版は execution を優先し、editor support の導線 (`zuru init` / `doctor`) は後続課題とする。
+
 ## 7. task package API
 
 `github.com/podhmo/zuru/task` は stub package である。function body は `panic("minigo intrinsic")` とし、zuru process 内で host intrinsic に bind される。これにより gopls や `go doc` からは普通の Go package に見え、実行時には zuru が effect boundary を所有する。
@@ -156,21 +172,21 @@ generic function、method、非 exported function、string 以外の引数、err
 操作系 output はすべて stdout の JSONL にする。zuru 自身は stderr を通常利用しない。Go runtime panic など制御できない出力が stderr に出た場合は contract 違反ではなく bug として扱う。
 
 ```sh
-zuru list [-f Taskfile.go]
-zuru run [-f Taskfile.go] [--dry-run] [Task ...]
-zuru run [-f Taskfile.go] --task-json '{"name":"Deploy","args":["prod"]}'
+zuru list [-f Taskfile.go ...]
+zuru run [-f Taskfile.go ...] [--dry-run] [Task ...]
+zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
 zuru version
 zuru help
 ```
 
-- default Taskfile は `./Taskfile.go`
+- default Taskfile は `./Taskfile.go`。複数 file を読む場合は `-f` を繰り返す
 - task 省略時は `Default`
 - positional task は example 互換の `Name:arg1,arg2` も受理する
 - canonical な structured invocation は repeated `--task-json` とする。comma を含む引数や空白を含む引数はこちらを使う
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
 - `zuru help` / `--help` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる
 
-`zuru list` は `task.info` event を task ごとに出す。`zuru run` は `run.start` から `run.end` までの event stream を出す。人間向け renderer は必要になった時点で JSONL を stdin に取る別 command として検討する。初期版では jq などの外部 tool に任せる。
+`zuru list` は `task.info` event を task ごとに出す。`run` / `list` / `version` / `help` のいずれも `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。人間向け renderer は必要になった時点で JSONL を stdin に取る別 command として検討する。初期版では jq などの外部 tool に任せる。
 
 ### exit status
 
@@ -211,7 +227,7 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 
 | type | 意味 | 主な `data` |
 | --- | --- | --- |
-| `run.start` | run 開始 | zuru/minigo version、argv、cwd、taskfile、requested tasks、dry_run |
+| `run.start` | run 開始 | zuru/minigo version、argv、cwd、files、requested tasks、dry_run |
 | `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts |
 | `help` | help 出力 | command、text |
 | `version` | version 出力 | zuru、minigo、go |
@@ -353,6 +369,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - output capture test: `fmt.Println`、`os.Stdout`、`task.Log`、`task.Run`、direct `exec.Command`
 - dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る
 - cwd test: 相対 path が Taskfile directory に固定される
+- file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない
 - module-less directory test: Go module を持たない directory でも実行できることを確認する
 - cancellation test: interrupt 時に stream が `cancelled` で閉じる
 
