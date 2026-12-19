@@ -58,7 +58,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 	case "version":
 		emitter.Emit("version", map[string]any{"zuru": version, "minigo": minigoVersion(), "go": runtime.Version()})
 	case "list", "run":
-		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun})
+		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun, RecordCommands: opts.recordCommands, ReplayCommands: opts.replayCommands})
 		if err != nil {
 			emitter.Emit("error", zuruevents.ErrorData("load", strings.Join(opts.files, ","), err))
 			status, code = "error", 1
@@ -75,14 +75,19 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 		if len(specs) == 0 {
 			specs = []runner.TaskSpec{{Name: "Default", Args: []string{}}}
 		}
-		if err := r.RunTasks(ctx, specs); err != nil {
+		runErr := r.RunTasks(ctx, specs)
+		closeErr := r.Close()
+		if runErr != nil {
 			kind := "task"
 			status, code = "error", 1
-			if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if ctx.Err() != nil || errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded) {
 				kind = "cancellation"
 				status, code = "cancelled", 130
 			}
-			emitter.Emit("error", zuruevents.ErrorData(kind, "", err))
+			emitter.Emit("error", zuruevents.ErrorData(kind, "", runErr))
+		} else if closeErr != nil {
+			emitter.Emit("error", zuruevents.ErrorData("command-trace", opts.recordCommands, closeErr))
+			status, code = "error", 1
 		}
 		taskCount = r.RunCount()
 		commandCount = r.CommandCount()
@@ -91,10 +96,12 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 }
 
 type cliOptions struct {
-	files       []string
-	tasks       []runner.TaskSpec
-	positionals []string
-	dryRun      bool
+	files          []string
+	tasks          []runner.TaskSpec
+	positionals    []string
+	dryRun         bool
+	recordCommands string
+	replayCommands string
 }
 
 func parseOptions(cmd string, args []string) (cliOptions, error) {
@@ -144,6 +151,24 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 				return opts, fmt.Errorf("invalid --task-json: name is required")
 			}
 			opts.tasks = append(opts.tasks, spec)
+		case a == "--record-commands" || strings.HasPrefix(a, "--record-commands="):
+			if cmd != "run" {
+				return opts, fmt.Errorf("--record-commands is only valid for run")
+			}
+			v, err := optionValue(args, &i, a, "--record-commands")
+			if err != nil {
+				return opts, err
+			}
+			opts.recordCommands = v
+		case a == "--replay-commands" || strings.HasPrefix(a, "--replay-commands="):
+			if cmd != "run" {
+				return opts, fmt.Errorf("--replay-commands is only valid for run")
+			}
+			v, err := optionValue(args, &i, a, "--replay-commands")
+			if err != nil {
+				return opts, err
+			}
+			opts.replayCommands = v
 		case strings.HasPrefix(a, "-"):
 			return opts, fmt.Errorf("unknown flag %s", a)
 		default:
@@ -165,7 +190,24 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 			opts.tasks[i].Args = []string{}
 		}
 	}
+	if opts.recordCommands != "" && opts.replayCommands != "" {
+		return opts, fmt.Errorf("--record-commands and --replay-commands cannot be combined")
+	}
+	if opts.dryRun && (opts.recordCommands != "" || opts.replayCommands != "") {
+		return opts, fmt.Errorf("--dry-run cannot be combined with command record/replay")
+	}
 	return opts, nil
+}
+
+func optionValue(args []string, i *int, arg, name string) (string, error) {
+	if arg != name {
+		return strings.TrimPrefix(arg, name+"="), nil
+	}
+	*i++
+	if *i >= len(args) {
+		return "", fmt.Errorf("%s needs a value", name)
+	}
+	return args[*i], nil
 }
 
 func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, tasks []runner.TaskSpec, dryRun bool) {
@@ -239,6 +281,7 @@ func helpText() string {
 Usage:
   zuru list [-f Taskfile.go ...]
   zuru run [-f Taskfile.go ...] [--dry-run] [Task[:arg1,arg2] ...]
+  zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
   zuru version
   zuru help
