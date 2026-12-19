@@ -204,6 +204,185 @@ func Fail() error { return errors.New("boom") }
 	}
 }
 
+func TestCommandEffectsAreObservedWithoutDuplicatingScriptOutput(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "fmt"
+    "os"
+    "os/exec"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default runs commands.
+func Default() error {
+    if err := task.Sh("printf 'task-out\\n'; printf 'task-err\\n' >&2"); err != nil { return err }
+    out, err := task.Output("sh", "-c", "printf 'captured\\n'")
+    if err != nil { return err }
+    task.Log("captured", out)
+    cmd := exec.Command("sh", "-c", "printf 'direct-out\\n'; printf 'direct-err\\n' >&2")
+    cmd.Stdout = os.Stdout
+    cmd.Stderr = os.Stderr
+    if err := cmd.Run(); err != nil { return err }
+    fmt.Fprint(os.Stderr, "script-err\n")
+    _, _ = os.Stdout.WriteString("direct-script-out\n")
+    return nil
+}
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	var stdout, stderr, script []string
+	for _, ev := range events {
+		switch ev.Type {
+		case "cmd.stdout":
+			stdout = append(stdout, ev.Data["text"].(string))
+			if ev.Data["stream"] != "stdout" {
+				t.Fatalf("bad cmd.stdout stream: %#v", ev.Data)
+			}
+		case "cmd.stderr":
+			stderr = append(stderr, ev.Data["text"].(string))
+		case "script.output":
+			script = append(script, ev.Data["text"].(string))
+		}
+	}
+	if strings.Join(stdout, ",") != "task-out,direct-out" {
+		t.Fatalf("cmd.stdout = %v", stdout)
+	}
+	if strings.Join(stderr, ",") != "task-err,direct-err" {
+		t.Fatalf("cmd.stderr = %v", stderr)
+	}
+	if strings.Join(script, ",") != "script-err\n,direct-script-out\n" {
+		t.Fatalf("script.output = %q", script)
+	}
+	starts := eventsOfType(events, "cmd.start")
+	if len(starts) != 3 {
+		t.Fatalf("cmd.start count = %d", len(starts))
+	}
+	for _, ev := range starts {
+		if ev.Task != "Default" || ev.Data["dry_run"] != false {
+			t.Fatalf("cmd.start attribution mismatch: %#v", ev)
+		}
+	}
+	end := eventsOfType(events, "run.end")[0]
+	if end.Data["command_count"] != float64(3) {
+		t.Fatalf("command_count = %#v", end.Data["command_count"])
+	}
+}
+
+func TestDryRunSkipsCommandsAndSelectedFileEffects(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "os"
+    "os/exec"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default plans effects.
+func Default() error {
+    if err := task.Sh("echo hello"); err != nil { return err }
+    cmd := exec.Command("sh", "-c", "touch created-by-command")
+    cmd.Stdout = os.Stdout
+    if err := cmd.Run(); err != nil { return err }
+    if err := os.WriteFile("created-by-file", []byte("x"), 0644); err != nil { return err }
+    return nil
+}
+`,
+	})
+	code, events := runCLI(t, "run", "--dry-run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	for _, name := range []string{"created-by-command", "created-by-file"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatalf("%s exists or stat failed: %v", name, err)
+		}
+	}
+	ends := eventsOfType(events, "cmd.end")
+	if len(ends) != 2 || ends[0].Data["status"] != "skipped" || ends[1].Data["status"] != "skipped" {
+		t.Fatalf("cmd.end dry-run statuses mismatch: %#v", ends)
+	}
+	effects := eventsOfType(events, "effect.end")
+	if len(effects) != 1 || effects[0].Data["status"] != "skipped" {
+		t.Fatalf("effect.end mismatch: %#v", effects)
+	}
+}
+
+func TestObservedExecStartWaitEnvAndOutput(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "os"
+    "os/exec"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default checks exec surface.
+func Default() error {
+    cmd := exec.Command("sh", "-c", "printf 'env:%s\\n' \"$FIXTURE_ENV\"")
+    cmd.Env = []string{"FIXTURE_ENV=from-script"}
+    cmd.Stdout = os.Stdout
+    if err := cmd.Start(); err != nil { return err }
+    if err := cmd.Wait(); err != nil { return err }
+    out, err := exec.Command("sh", "-c", "printf captured").Output()
+    if err != nil { return err }
+    task.Log("out", string(out))
+    return nil
+}
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	stdout := eventsOfType(events, "cmd.stdout")
+	if len(stdout) != 1 || stdout[0].Data["text"] != "env:from-script" {
+		t.Fatalf("cmd.stdout mismatch: %#v", stdout)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 1 || logs[0].Data["message"] != "out captured" {
+		t.Fatalf("captured output mismatch: %#v", logs)
+	}
+	starts := eventsOfType(events, "cmd.start")
+	if len(starts) != 2 {
+		t.Fatalf("cmd.start count = %d", len(starts))
+	}
+}
+
+func TestCommandFailureHasExitCode(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Fail fails through a command.
+func Fail() error { return task.Run("sh", "-c", "exit 7") }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	ends := eventsOfType(events, "cmd.end")
+	if len(ends) != 1 || ends[0].Data["exit_code"] != float64(7) || ends[0].Data["status"] != "error" {
+		t.Fatalf("cmd.end mismatch: %#v", ends)
+	}
+}
+
 func TestUsageErrorIsJSONL(t *testing.T) {
 	code, events := runCLI(t, "run", "--unknown")
 	if code != 2 {
