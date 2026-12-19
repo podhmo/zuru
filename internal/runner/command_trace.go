@@ -9,19 +9,23 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"sync"
 )
 
 type recordedCommand struct {
-	V        int      `json:"v"`
-	Type     string   `json:"type"`
-	Argv     []string `json:"argv"`
-	Dir      string   `json:"dir"`
-	Stdout   string   `json:"stdout"`
-	Stderr   string   `json:"stderr"`
-	Combined string   `json:"combined,omitempty"`
-	Capture  string   `json:"capture,omitempty"`
-	ExitCode int      `json:"exit_code"`
+	V           int      `json:"v"`
+	Type        string   `json:"type"`
+	Argv        []string `json:"argv"`
+	Dir         string   `json:"dir"`
+	StdinDigest string   `json:"stdin_digest,omitempty"`
+	EnvDigest   string   `json:"env_digest,omitempty"`
+	Occurrence  int      `json:"occurrence"`
+	Stdout      string   `json:"stdout"`
+	Stderr      string   `json:"stderr"`
+	Combined    string   `json:"combined,omitempty"`
+	Capture     string   `json:"capture,omitempty"`
+	ExitCode    int      `json:"exit_code"`
 }
 
 type commandRecorder struct {
@@ -33,7 +37,7 @@ type commandRecorder struct {
 func newCommandRecorder(path string) (*commandRecorder, error) {
 	f, err := os.Create(path)
 	if err != nil {
-		return nil, err
+		return nil, &replayError{message: fmt.Sprintf("command trace record: %v", err)}
 	}
 	return &commandRecorder{c: f, enc: json.NewEncoder(f)}, nil
 }
@@ -42,15 +46,18 @@ func (r *commandRecorder) Record(cmd *observedCmd, stdout, stderr, combined stri
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.enc.Encode(recordedCommand{
-		V:        1,
-		Type:     "command",
-		Argv:     append([]string(nil), cmd.Args...),
-		Dir:      cmd.ctrl.resolveDir(cmd.Dir),
-		Stdout:   stdout,
-		Stderr:   stderr,
-		Combined: combined,
-		Capture:  cmd.capture,
-		ExitCode: exitCode,
+		V:           2,
+		Type:        "command",
+		Argv:        append([]string(nil), cmd.Args...),
+		Dir:         cmd.ctrl.resolveDir(cmd.Dir),
+		StdinDigest: cmd.stdinDigest,
+		EnvDigest:   cmd.envDigest,
+		Occurrence:  cmd.occurrence,
+		Stdout:      stdout,
+		Stderr:      stderr,
+		Combined:    combined,
+		Capture:     cmd.capture,
+		ExitCode:    exitCode,
 	})
 }
 
@@ -62,9 +69,10 @@ func (r *commandRecorder) Close() error {
 }
 
 type commandReplayer struct {
-	mu      sync.Mutex
-	entries map[string][]recordedCommand
-	used    map[string]int
+	mu       sync.Mutex
+	entries  map[string][]recordedCommand
+	consumed map[string]bool
+	total    int
 }
 
 type replayError struct{ message string }
@@ -75,13 +83,21 @@ type exitStatusError int
 
 func (e exitStatusError) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
+type commandIdentity struct {
+	Argv        []string
+	Dir         string
+	StdinDigest string
+	EnvDigest   string
+	Occurrence  int
+}
+
 func newCommandReplayer(path string) (*commandReplayer, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, &replayError{message: fmt.Sprintf("command trace replay: %v", err)}
 	}
 	defer f.Close()
-	r := &commandReplayer{entries: map[string][]recordedCommand{}, used: map[string]int{}}
+	r := &commandReplayer{entries: map[string][]recordedCommand{}, consumed: map[string]bool{}}
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 1024), 16*1024*1024)
 	line := 0
@@ -92,38 +108,90 @@ func newCommandReplayer(path string) (*commandReplayer, error) {
 		}
 		var rec recordedCommand
 		if err := json.Unmarshal(scanner.Bytes(), &rec); err != nil {
-			return nil, fmt.Errorf("%s:%d: invalid command trace: %w", path, line, err)
+			return nil, &replayError{message: fmt.Sprintf("%s:%d: invalid command trace: %v", path, line, err)}
 		}
-		if rec.V != 1 || rec.Type != "command" {
-			return nil, fmt.Errorf("%s:%d: unsupported command trace entry", path, line)
+		if rec.Type != "command" || (rec.V != 1 && rec.V != 2) {
+			return nil, &replayError{message: fmt.Sprintf("%s:%d: unsupported command trace entry", path, line)}
 		}
-		key := commandTraceKey(rec.Argv, rec.Dir)
+		key := commandTraceKey(rec.Argv, rec.Dir, rec.StdinDigest, rec.EnvDigest)
+		if rec.V == 1 {
+			rec.Occurrence = len(r.entries[key]) + 1
+		}
+		if rec.Occurrence < 1 {
+			return nil, &replayError{message: fmt.Sprintf("%s:%d: command trace occurrence must be positive", path, line)}
+		}
+		identity := commandConsumedKey(commandIdentity{Argv: rec.Argv, Dir: rec.Dir, StdinDigest: rec.StdinDigest, EnvDigest: rec.EnvDigest, Occurrence: rec.Occurrence})
+		for _, existing := range r.entries[key] {
+			if commandConsumedKey(commandIdentity{Argv: existing.Argv, Dir: existing.Dir, StdinDigest: existing.StdinDigest, EnvDigest: existing.EnvDigest, Occurrence: existing.Occurrence}) == identity {
+				return nil, &replayError{message: fmt.Sprintf("%s:%d: duplicate command trace occurrence", path, line)}
+			}
+		}
 		r.entries[key] = append(r.entries[key], rec)
+		r.total++
 	}
 	if err := scanner.Err(); err != nil {
-		return nil, err
+		return nil, &replayError{message: fmt.Sprintf("command trace replay: %v", err)}
 	}
 	return r, nil
 }
 
-func (r *commandReplayer) Lookup(argv []string, dir string) (recordedCommand, error) {
-	key := commandTraceKey(argv, dir)
+func (r *commandReplayer) Lookup(id commandIdentity) (recordedCommand, error) {
+	key := commandTraceKey(id.Argv, id.Dir, id.StdinDigest, id.EnvDigest)
+	consumedKey := commandConsumedKey(id)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	n := r.used[key]
-	entries := r.entries[key]
-	if n >= len(entries) {
-		return recordedCommand{}, &replayError{message: fmt.Sprintf("command replay unmatched: argv=%q dir=%q occurrence=%d", argv, dir, n+1)}
+	for _, rec := range r.entries[key] {
+		if rec.Occurrence == id.Occurrence {
+			r.consumed[consumedKey] = true
+			return rec, nil
+		}
 	}
-	r.used[key] = n + 1
-	return entries[n], nil
+	return recordedCommand{}, &replayError{message: fmt.Sprintf("command replay unmatched: argv=%q dir=%q occurrence=%d", id.Argv, id.Dir, id.Occurrence)}
 }
 
-func commandTraceKey(argv []string, dir string) string {
+func (r *commandReplayer) ValidateConsumed() error {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.consumed) == r.total {
+		return nil
+	}
+	keys := make([]string, 0, len(r.entries))
+	for key := range r.entries {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		for _, rec := range r.entries[key] {
+			id := commandConsumedKey(commandIdentity{Argv: rec.Argv, Dir: rec.Dir, StdinDigest: rec.StdinDigest, EnvDigest: rec.EnvDigest, Occurrence: rec.Occurrence})
+			if !r.consumed[id] {
+				return &replayError{message: fmt.Sprintf("command replay unconsumed fixture entry: argv=%q dir=%q occurrence=%d", rec.Argv, rec.Dir, rec.Occurrence)}
+			}
+		}
+	}
+	return &replayError{message: "command replay fixture consumption mismatch"}
+}
+
+func commandTraceKey(argv []string, dir, stdinDigest, envDigest string) string {
 	b, _ := json.Marshal(struct {
-		Argv []string `json:"argv"`
-		Dir  string   `json:"dir"`
-	}{Argv: argv, Dir: dir})
+		Argv        []string `json:"argv"`
+		Dir         string   `json:"dir"`
+		StdinDigest string   `json:"stdin_digest,omitempty"`
+		EnvDigest   string   `json:"env_digest,omitempty"`
+	}{Argv: argv, Dir: dir, StdinDigest: stdinDigest, EnvDigest: envDigest})
+	return string(b)
+}
+
+func commandConsumedKey(id commandIdentity) string {
+	b, _ := json.Marshal(struct {
+		Argv        []string `json:"argv"`
+		Dir         string   `json:"dir"`
+		StdinDigest string   `json:"stdin_digest,omitempty"`
+		EnvDigest   string   `json:"env_digest,omitempty"`
+		Occurrence  int      `json:"occurrence"`
+	}{Argv: id.Argv, Dir: id.Dir, StdinDigest: id.StdinDigest, EnvDigest: id.EnvDigest, Occurrence: id.Occurrence})
 	return string(b)
 }
 
