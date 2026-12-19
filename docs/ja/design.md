@@ -163,15 +163,15 @@ zuru は loading scope を invocation だけで推測させず、logical load tr
 - `load.entry` を task 実行前に出す。`data.files` は CLI `-f` で確定した entry file set、`data.declared_imports` は file ごとの static import scan、`data.mode` は `explicit-file-set` とする
 - `load.package` を source package が materialize された時点で出す。`data` には requested import path、resolved import path、from dir、files、resolver operation、origin を入れる
 - single file の `RunFiles` が `LocateDir`、multi file が `LocateFiles` という minigo 上の差は zuru 側で正規化し、利用者には同じ `load.entry` semantics で見せる
-- host-bound import (`fmt` など) は source resolver に現れない。declared imports 側で `resolution: host-bound` と分類できる範囲は分類する
-- host binding の内部都合で source interpretation される package (`io/fs` など) は user import ではないが実際には load される。隠さず、`origin: host-internal` または `unknown` として区別する。ただし origin は最初の load trigger であり、cache 済み package を user import が後から利用しても新しい `load.package` は出ない。usage 判定は declared imports と join する
+- host-bound import (`fmt` など) は source resolver に現れない。`Engine.BoundPackages()` と join し、declared imports 側で `resolution: host-bound` と exact に分類する
+- host binding の内部都合で source interpretation される package (`io/fs` など) は user import ではないが実際には load される。隠さず、`origin: host-internal` / `user-source` / `ambiguous` として区別する。user import closure にもある package が host-internal use によって先に materialize された場合は exact attribution ができないため `ambiguous` にする。cache 済み package を user import が後から利用しても新しい `load.package` は出ない。usage 判定は declared imports と join する
 - unused function の中だけで使われる import は lazy materialization されないことがある。`load.package` は実際に load されたものだけを示し、potential dependency は static import scan 側で見る
 - `load.package` は初期版では run-level event とし、task attribution を保証しない。lazy import は任意の task goroutine から起動され得る一方、minigo v0.1.0 の import loader は caller context を伝えないため、trigger task を確実には復元できない
 - package initialization 自体は抑制しない。listed file の `init` は Go と同じく実行される。minigo には `WithInitMode` / `LazyInit` があるが、これは inspection/tool 向けで、通常 `run` に使うと uninitialized package state を観測し得る。zuru の `run` は `GoCompatibleInit` を使う。init start/end の厳密な trace は minigo public API に hook がないため、初期 scope には入れない
 
 `LoadDirScope` は entry file selection が resolver を通らないため、wrapper resolver では entry scope の load trace を作れない。成功後の `pkg.GoFiles` は読めるが、parse/index error 時には失われる。これも zuru が automatic sibling loading を採らない理由である。
 
-load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trace.md)、`InitMode` の検証は [minigo InitMode の検証](../sketch/ja/2026-12-19-init-mode.md) に記録した。
+load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trace.md)、host/user/internal 分類の検証は [logical load trace の host/user/internal 分類の検証](../sketch/ja/2026-12-19-load-classification.md)、`InitMode` の検証は [minigo InitMode の検証](../sketch/ja/2026-12-19-init-mode.md) に記録した。
 
 ### 6.3 subdirectory task
 
