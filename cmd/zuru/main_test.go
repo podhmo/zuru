@@ -2115,6 +2115,9 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"the working directory is the Taskfile directory",
 		"zuru list is static discovery; zuru run is the execution check",
 		"Taskfiles are trusted code",
+		"[]string parameters require --task-json",
+		"explicitly named files load even when build tags would exclude them",
+		"zuru_revision, zuru_revision_time, and zuru_revision_dirty",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("help lacks %q:\n%s", want, text)

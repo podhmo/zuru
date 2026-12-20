@@ -390,11 +390,15 @@ All operational output is emitted as JSON Lines on stdout.
 Task selection:
   positional Task:arg1,arg2 selects tasks in order; scalar args are parsed using the task parameter type
   repeated --task-json selects tasks in order; use ordered args or named params, never both
+  named params keys are Go parameter names; use JSON for commas, whitespace, or empty strings
+  []string parameters require --task-json; variadic ...string accepts trailing positional values
+  argument and task-selection mistakes are usage errors with exit status 2
 
 Execution model:
   the working directory is the Taskfile directory, not necessarily the caller's shell directory
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
   zuru list is static discovery; zuru run is the execution check
+  explicitly named files load even when build tags would exclude them
   Taskfiles are trusted code; zuru is not an untrusted-script sandbox
 
 Effect tracing:
@@ -421,5 +425,10 @@ Taskfile API:
 Taskfile tooling:
   use zuru doctor to inspect module, zuru dependency, //go:build task, and named-file smoke checks
   use -tags task or GOFLAGS=-tags=task for whole-package Go tooling
-  write pure helper tests in tagged Go test files; use zuru record/replay for task behavior`
+  runtime execution can be module-less; editor and go doc support need the module dependency
+  write pure helper tests in tagged Go test files; use zuru record/replay for task behavior
+
+Version provenance:
+  module-installed binaries report the module version; source-built binaries may report dev
+  zuru_revision, zuru_revision_time, and zuru_revision_dirty appear when VCS metadata is available`
 }

@@ -38,11 +38,11 @@ configuration.
 | Use case | First action | Depth reference |
 | --- | --- | --- |
 | Write or revise a Taskfile | start from `zuru init`, then check `zuru list` | [references/taskfiles.md](references/taskfiles.md) |
-| Invoke tasks with arguments | prefer repeated `--task-json` for machine-generated calls | [references/cli-and-layout.md](references/cli-and-layout.md) |
+| Invoke tasks with arguments | prefer repeated `--task-json` for machine-generated calls | `zuru --help` |
 | Compose tasks or dependencies | use `task.Deps`, `task.SerialDeps`, and `task.F` deliberately | [references/taskfiles.md](references/taskfiles.md) |
 | Run subprocesses or capture output | choose `Run`, `Sh`, `RunIn`, or `Output` by boundary need | [references/commands-and-effects.md](references/commands-and-effects.md) |
 | Use dry-run, file effects, or up-to-date checks | understand what is skipped versus still executed | [references/commands-and-effects.md](references/commands-and-effects.md) |
-| Split files or work in subdirectories | keep one directory/package per explicit file set | [references/cli-and-layout.md](references/cli-and-layout.md) |
+| Split files or work in subdirectories | keep one directory/package per explicit file set | `zuru --help` |
 | Consume zuru output as an agent | parse stdout JSONL and treat `run.end` as the terminal status | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
 | Test command-dependent control flow | record a real command trace, then replay the fixture | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
 | Diagnose a failure | classify usage/load/trap/task/dependency/command/effect/cancelled first | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
@@ -63,7 +63,6 @@ Read only the reference for the current task.
 | --- | --- |
 | [references/taskfiles.md](references/taskfiles.md) | task shapes, arguments, dependencies, composition inside a Taskfile |
 | [references/commands-and-effects.md](references/commands-and-effects.md) | subprocesses, capture, environment, filesystem effects, dry-run, cancellation-sensitive work |
-| [references/cli-and-layout.md](references/cli-and-layout.md) | CLI invocation, file sets, modules, editor tooling, subdirectories |
 | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) | JSONL consumption, record/replay, error taxonomy, failure triage |
 
 Normative design lives in
