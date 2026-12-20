@@ -9,16 +9,14 @@ APIs that keep subprocesses and filesystem mutations inside that boundary.
 | Need | Use | Notes |
 | --- | --- | --- |
 | Run one executable directly | `task.Run(name, args...)` | preferred default |
-| Use shell redirection, pipes, expansion, `&&` | `task.Sh(commandLine)` | powerful but harder to quote and cancel cleanly |
+| Use shell redirection, pipes, expansion, `&&` | `task.Sh(commandLine)` | powerful but shell quoting needs care |
 | Override working directory | `task.RunIn(dir, name, args...)` | `dir` is resolved relative to the Taskfile directory |
 | Use stdout as a value | `task.Output(name, args...)` | captured stdout is not emitted as external output text |
 
 Prefer `task.Run` over `task.Sh` when no shell feature is required. It avoids
-shell quoting bugs and currently has better cancellation behavior for
-long-running processes. A shell command that starts grandchildren, such as
-`sh -c 'echo start; sleep 30'`, can leave a grandchild holding output pipes
-even after zuru receives SIGINT; direct `task.Run("sleep", "30")` is killed
-promptly in current builds.
+shell quoting bugs and is easier to audit. zuru starts commands in their own
+process group on Unix so cancellation reaches ordinary shell children and
+grandchildren promptly.
 
 Examples:
 
@@ -151,11 +149,11 @@ clearest dry-run/effect behavior.
 
 Current practical guidance:
 
-1. Prefer direct `task.Run` for long-lived processes.
-2. Avoid unnecessary shell wrappers around long-lived processes.
-3. Be careful with parallel fan-out of long-running tasks whose siblings can
+1. Prefer direct `task.Run` for long-lived processes when no shell feature is
+   needed.
+2. Be careful with parallel fan-out of long-running tasks whose siblings can
    fail; parallel failure semantics are still being fixed.
-4. Make expensive commands idempotent and externally inspectable so an
+3. Make expensive commands idempotent and externally inspectable so an
    interrupted run can be understood and retried.
 
 The desired contract is that SIGINT/SIGTERM closes `cmd.end`, `task.end`, and

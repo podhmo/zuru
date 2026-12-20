@@ -118,8 +118,6 @@ working directory, environment-relevant behavior, and parallelism.
 These are not desired permanent semantics. Do not enshrine them in Taskfiles as
 correct behavior:
 
-- SIGINT cancellation is prompt for a direct child such as `task.Run("sleep",
-  "30")`, but shell pipelines/grandchildren can delay cancellation.
 - A parallel dependency failure can return before sibling dependency lifecycles
   are closed and can orphan subprocesses.
 - `run.end.task_count` currently counts explicit top-level tasks rather than all

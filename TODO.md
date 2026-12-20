@@ -2,7 +2,7 @@
 
 ## To Be Implemented
 
-- [ ] **SIGINT/SIGTERM を in-flight subprocess tree へ即時伝播する** — `task.Sh` の `sleep 30` 実行中に SIGINT しても約30秒待たされ、design.md §14 の cancellation 要求を満たさない。shell grandchild と stdout/stderr pipe を含む process cleanup を実装し、cancelled stream がすぐ閉じる regression test を追加する。証拠: [bare binary exploration](docs/sketch/ja/2026-12-20-bare-binary-exploration.md)。
+- [x] **SIGINT/SIGTERM を in-flight subprocess tree へ即時伝播する** — `task.Sh` の `sleep 30` 実行中に SIGINT しても約30秒待たされ、design.md §14 の cancellation 要求を満たさない。shell grandchild と stdout/stderr pipe を含む process cleanup を実装し、cancelled stream がすぐ閉じる regression test を追加する。証拠: [bare binary exploration](docs/sketch/ja/2026-12-20-bare-binary-exploration.md)。
 - [ ] **parallel dependency failure で sibling lifecycle と subprocess を置き去りにしない** — 片方の dependency が即失敗すると run が早期 exit し、slow sibling の `cmd.end` / `task.end` が出ず shell/sleep process が PID 1 に reparent される。cancel/await の semantics を決め、少なくとも event stream と process を孤立させない。証拠: [bare binary exploration](docs/sketch/ja/2026-12-20-bare-binary-exploration.md)。
 - [ ] **task.Log / fmt 系で slice の内部表現が漏れないようにする** — `[]string` や variadic string を渡すと `&{[x y] ... <invalid Value>}` のような interpreter internal representation が structured log に出る。minigo upstream の representation 問題か zuru 側 normalization が適切かを切り分けて修正する。証拠: [bare binary exploration](docs/sketch/ja/2026-12-20-bare-binary-exploration.md)。
 - [x] **conventional help/version flag と no-args hint を揃える** — `--help` / `-h` / `--version` が unknown command で exit 2 になり、no-args error も `zuru help` を案内しない。bare binary の最初の探索導線として扱う。証拠: [bare binary exploration](docs/sketch/ja/2026-12-20-bare-binary-exploration.md)。

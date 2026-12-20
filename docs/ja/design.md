@@ -424,9 +424,9 @@ zuru run --replay-commands trace.jsonl Build
 
 ## 14. cancellation と timeout
 
-初期版では SIGINT/SIGTERM を run cancellation に変換する。top-level run は `context.Context` を持ち、`task.*` helper の subprocess は cancellation を受け取れる実装にする。
+初期版では SIGINT/SIGTERM を run cancellation に変換する。top-level run は `context.Context` を持ち、`task.*` helper と observed `os/exec` の subprocess は cancellation を受け取れる実装にする。Unix では subprocess を専用 process group で起動し、shell が spawn した通常の child/grandchild を含めて cancellation 時に process group へ kill を伝播する。subprocess 自身が新しい process group/session を作って脱出した場合までは初期保証にしない。
 
-direct `os/exec` は script が `exec.Command` を使う限り、Go 本来の semantics を壊しすぎない範囲で observed command に cancellation を連携する。完全な強制 kill までは初期保証にしない。timeout 機能は task metadata や CLI option の設計が必要なので後回しにする。
+timeout 機能は task metadata や CLI option の設計が必要なので後回しにする。
 
 cancellation 時も event stream を閉じる。つまり、中断時には `task.end` / `cmd.end` / `run.end` に `cancelled` status を出し、agent が「出力が途切れたのか正常終了したのか」を区別できるようにする。
 
