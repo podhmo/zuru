@@ -118,9 +118,49 @@ package main
 
 import "github.com/podhmo/zuru/task"
 
-// Default is the default task.
+// Default runs the example pipeline.
 func Default() error {
-	task.Log("hello from zuru")
+	task.Deps(Lint, Build)
+	task.Log("pipeline done")
+	return nil
+}
+
+// Lint is an example dependency task.
+func Lint() error {
+	// Replace this with a real command, for example:
+	// return task.Run("go", "vet", "./...")
+	task.Log("lint")
+	return nil
+}
+
+// Build is an example dependency task.
+func Build() error {
+	// Replace this with a real command, for example:
+	// return task.Run("go", "build", "./...")
+	task.Log("build")
+	return nil
+}
+
+// Compile shows a dependency invocation with an argument.
+func Compile(target string) error {
+	task.Log("compile", target)
+	return nil
+}
+
+// All composes parameterized tasks.
+func All() error {
+	task.Deps(
+		task.F(Compile, "api"),
+		task.F(Compile, "worker"),
+	)
+	return nil
+}
+
+// Deploy shows typed CLI parameters.
+// Try: zuru run 'Deploy:prod,3,true'
+// Or:  zuru run --task-json '{"name":"Deploy","params":{"env":"prod","replicas":3,"dryRun":true}}'
+func Deploy(env string, replicas int, dryRun bool) error {
+	task.Log("deploy", env, replicas, dryRun)
 	return nil
 }
 `

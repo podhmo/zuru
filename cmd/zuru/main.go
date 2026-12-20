@@ -403,6 +403,11 @@ Composition:
   child JSONL appears to the parent as command output text and can be decoded in a second pass
   nested event forwarding into the parent event stream is not guaranteed
 
+Taskfile API:
+  writer API reference: go doc github.com/podhmo/zuru/task
+  online API reference: https://pkg.go.dev/github.com/podhmo/zuru/task
+  zuru init creates a representative starter Taskfile
+
 Taskfile tooling:
   use zuru doctor to inspect module, zuru dependency, //go:build task, and named-file smoke checks
   use -tags task or GOFLAGS=-tags=task for whole-package Go tooling`
