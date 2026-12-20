@@ -26,7 +26,7 @@ func Shell() error {
 
 // Capture uses stdout as a control-flow value instead of streaming it.
 func Capture() error {
-	out, err := task.Output("printf", "captured-value")
+	out, err := task.Output("sh", "-c", "printf captured-value; printf capture-warning >&2")
 	if err != nil {
 		return err
 	}

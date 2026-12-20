@@ -34,7 +34,10 @@ The root `Worker` task delegates through a child zuru subprocess:
 
 ```sh
 zuru run -f Taskfile.go -f task_helpers.go Worker
+zuru run -f Taskfile.go -f task_helpers.go WorkerIn
 ```
+
+`Worker` names `worker/Taskfile.go` from the parent directory. `WorkerIn` instead uses `task.RunIn` to start the child process inside `worker/` and names the child file as `Taskfile.go`.
 
 This requires `zuru` to be on `PATH`. The child JSONL is not merged into the parent event stream. It appears as parent `cmd.stdout` text and can be decoded in a second pass:
 

@@ -5,6 +5,7 @@ Learn how exported Go functions become zuru tasks, how doc comments appear in di
 ## Run
 
 ```sh
+zuru doctor
 zuru list
 zuru run
 zuru run 'Greet:podhmo,2,true'
@@ -15,6 +16,7 @@ ZURU_EXAMPLE_NAME=podhmo zuru run Whoami
 
 ## Observe
 
+- `zuru doctor` emits `doctor.check` events for the Taskfile, build tag, module, zuru dependency, and named-file smoke check.
 - `zuru list` emits one `task.info` event per supported exported function.
 - `Default` is selected when `zuru run` has no task argument.
 - positional scalar arguments are parsed using the Go parameter types.

@@ -14,3 +14,8 @@ func Default() error {
 func Worker() error {
 	return task.Run("zuru", "run", "-f", "worker/Taskfile.go", "Build")
 }
+
+// WorkerIn delegates with an explicit subprocess working directory.
+func WorkerIn() error {
+	return task.RunIn("worker", "zuru", "run", "-f", "Taskfile.go", "Build")
+}
