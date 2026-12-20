@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: os.Exit propagation semantics
+
+**決定:** Taskfile 内の `os.Exit(code)` が要求した code は zuru process exit status に伝播しない。code 0 を含むすべての `os.Exit` を `kind:"exit"` failure に正規化し、要求 code は error object の `requested_exit_code` に保持する。`run.end.exit_code` は zuru process 自身の broad category に固定し、通常の失敗では 1 とする。
+
+**理由:** script 要求 code は zuru の `usage` (2)、internal error (3)、cancellation (130) と衝突し得る。また `os.Exit` は正常 return ではなく interpreter process termination request であり、defer skip や sibling script goroutine termination を伴うため成功扱いにできない。
+
+**影響:** dependency 経由では run-level kind `dependency` を優先しつつ、error chain が `os.Exit` に由来するなら `requested_exit_code` を保持する。graceful drain は `os.Exit` より前に host command へ入っていた subprocess lifecycle の観測に限られ、尚未開始 sibling task/command の開始は保証しない。composable な失敗には `os.Exit` ではなく error return を使う。
+
+**証拠:** [os.Exit propagation semantics の比較](../sketch/ja/2026-12-20-os-exit-propagation.md)
+
 ## 2026-12-20: parallel dependency failure semantics
 
 **決定:** `task.Deps` の初期 default は graceful drain とする。開始済み sibling dependency は failure 後も完了まで wait し、成功した sibling lifecycle を閉じる。複数 failure がある場合は completion race ではなく dependency argument 順の先頭 error を返す。fail-fast cancellation は初期 default にしない。
