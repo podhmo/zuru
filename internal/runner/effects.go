@@ -19,6 +19,31 @@ func (r *Runner) installEffectBoundary() error {
 	}
 	ospkg.Globals.Set("Stdout", &runtime.GoValue{V: r.stdoutFacade})
 	ospkg.Globals.Set("Stderr", &runtime.GoValue{V: r.stderrFacade})
+	originalExit, ok := ospkg.Globals.Get("Exit")
+	if !ok {
+		return fmt.Errorf("minigo host package os does not expose Exit")
+	}
+	originalExitFn, ok := originalExit.(*runtime.BuiltinFunc)
+	if !ok {
+		return fmt.Errorf("minigo host os.Exit has unexpected type %T", originalExit)
+	}
+	ospkg.Globals.Set("Exit", &runtime.BuiltinFunc{Name: "os.Exit", Fn: func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
+		if len(args) != 1 {
+			return nil, argErr("os.Exit needs 1 arg, got %d", len(args))
+		}
+		code, err := runtimeInt(args[0])
+		if err != nil {
+			return nil, argErr("os.Exit arg 1 must be an int-compatible exit code")
+		}
+		var spanID, taskName string
+		if v != nil {
+			spanID, _, taskName = r.outputContext(v.Task())
+		} else {
+			spanID, taskName = r.currentInvocation(v)
+		}
+		r.noteExitRequest(int(code), spanID, taskName)
+		return originalExitFn.Fn(v, args)
+	}})
 
 	execpkg := r.engine.BoundOf("os/exec")
 	if execpkg == nil {

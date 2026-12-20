@@ -11,6 +11,13 @@ function is missing from `zuru list`, first compare it with that contract.
 Remember that methods, generic functions, unsupported parameter types, and
 non-`error` result values are not tasks.
 
+Do not use `os.Exit` in composable tasks. zuru preserves its interpreter-process
+termination semantics (defers can be skipped and sibling script goroutines can
+end), but classifies every requested code, including zero, as `kind:"exit"`
+failure and keeps the zuru process exit status normalized to 1. Return `nil` or
+an error instead; inspect `requested_exit_code` when diagnosing a task that
+still calls it.
+
 Use a doc comment whose first line is the operation summary:
 
 ```go

@@ -28,7 +28,9 @@ Useful fields:
 relationships. Do not infer attribution when `task` or `span_id` is absent;
 absence means zuru did not know it. `run.end.task_started_count` counts emitted
 `task.start` invocations, while `run.end.task_info_count` counts emitted
-`task.info` discovery events.
+`task.info` discovery events. `run.end.exit_code` is zuru's own broad
+exit status; a Taskfile `os.Exit(N)` request is reported as error object
+`requested_exit_code`, never propagated as zuru's process status.
 
 Useful event types:
 
@@ -63,6 +65,7 @@ Classify by `error.kind` before choosing a fix.
 | `panic` | unrecovered script panic | compare the Taskfile logic with ordinary Go |
 | `task` | task returned a non-nil error | inspect the task implementation |
 | `dependency` | dependency invocation failed or cycle detected | inspect failing dependency first, then graph shape |
+| `exit` | Taskfile called `os.Exit` before task completion | use error return instead; inspect `requested_exit_code` |
 | `command` | subprocess failed or could not execute | inspect argv, cwd, exit code, stdout/stderr events |
 | `effect` | filesystem/environment effect failed or unsupported in dry-run | inspect operation/path and coverage boundary |
 | `replay` | command fixture mismatch or fixture IO failure | inspect trace fixture and invocation ordering/key |

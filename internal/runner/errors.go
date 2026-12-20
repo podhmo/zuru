@@ -27,6 +27,20 @@ type dependencyError struct {
 func (e *dependencyError) Error() string { return fmt.Sprintf("dep %s: %v", e.label, e.err) }
 func (e *dependencyError) Unwrap() error { return e.err }
 
+type exitError struct {
+	code int
+	err  error
+}
+
+func newExitError(code int) *exitError {
+	return &exitError{code: code, err: &runtime.ExitRequest{Code: code}}
+}
+
+func (e *exitError) Error() string {
+	return fmt.Sprintf("os.Exit(%d) requested before task completion", e.code)
+}
+func (e *exitError) Unwrap() error { return e.err }
+
 type commandError struct {
 	op  string
 	err error
@@ -71,6 +85,14 @@ func ClassifyError(ctx context.Context, err error, defaultKind string) (kind, tr
 	var dep *dependencyError
 	if errors.As(err, &dep) {
 		return "dependency", ""
+	}
+	var taskExit *exitError
+	if errors.As(err, &taskExit) {
+		return "exit", ""
+	}
+	var exitReq *runtime.ExitRequest
+	if errors.As(err, &exitReq) {
+		return "exit", ""
 	}
 	var replay *replayError
 	if errors.As(err, &replay) {

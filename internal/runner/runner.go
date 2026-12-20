@@ -45,6 +45,8 @@ type Runner struct {
 	invocations map[*runtime.Task]invocation
 	depStates   map[string]*depState
 	waits       map[*runtime.Task]*depState
+	exitMu      sync.Mutex
+	exitScope   *exitScope
 }
 
 type invocation struct {
@@ -282,12 +284,20 @@ func (r *Runner) RunTask(ctx context.Context, spec TaskSpec) error {
 		"args":   eventArgs(argv),
 		"origin": "explicit",
 	})
+	exitScope := r.beginExitScope()
 	res, callErr := r.engine.RunFiles(ctx, r.files, spec.Name, argv...)
+	r.endExitScope(exitScope)
 	err = callErr
 	defaultKind := "load"
 	if err == nil {
 		err = resultErr(res)
 		defaultKind = "task"
+	}
+	if obs, ok := exitScope.request(); ok {
+		var exitErr *exitError
+		if !errors.As(err, &exitErr) {
+			err = newExitError(obs.code)
+		}
 	}
 	status := "ok"
 	cancelled := isCancellation(ctx, err)

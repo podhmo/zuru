@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -13,12 +14,13 @@ import (
 // then either spawned (Deps) or run inline on the claimant's goroutine
 // (SerialDeps). The wait edges let cyclic waits fail instead of deadlocking.
 type depState struct {
-	label string
-	key   string
-	owner *runtime.Task
-	task  *runtime.Task
-	done  chan struct{}
-	err   error
+	label  string
+	key    string
+	spanID string
+	owner  *runtime.Task
+	task   *runtime.Task
+	done   chan struct{}
+	err    error
 }
 
 func (st *depState) wait() error {
@@ -142,7 +144,9 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 				return runtime.NIL, nil
 			}}, nil)
 		})
-		if !mine {
+		if mine {
+			st.spanID = inv.spanID
+		} else {
 			r.emitTaskSkip(parentSpan, parentTask, label, key)
 			if w := st.waiter(); w == cur || taskInAncestry(w, cur) {
 				return nil, fmt.Errorf("task.Deps: dependency cycle at %s", label)
@@ -156,6 +160,35 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 		if err := r.await(cur, st, "task.Deps"); err != nil && firstErr == nil {
 			firstErr = err
 			firstLabel = st.label
+		}
+	}
+	if scope := r.currentExitScope(); scope != nil {
+		if obs, ok := scope.request(); ok {
+			matched := false
+			for _, st := range states {
+				if st.spanID != obs.spanID {
+					continue
+				}
+				err := st.err
+				var exitErr *exitError
+				if err == nil || !errors.As(err, &exitErr) {
+					err = newExitError(obs.code)
+				}
+				firstErr = err
+				firstLabel = st.label
+				matched = true
+				break
+			}
+			if !matched {
+				for _, st := range states {
+					var exitErr *exitError
+					if errors.As(st.err, &exitErr) {
+						firstErr = st.err
+						firstLabel = st.label
+						break
+					}
+				}
+			}
 		}
 	}
 	if firstErr != nil {
@@ -185,6 +218,7 @@ func (r *Runner) serialDeps(v runtime.VMCaller, args []runtime.Value) (runtime.V
 			}
 			continue
 		}
+		st.spanID = inv.spanID
 		_, err := r.withInvocation(v, inv, func() (runtime.Value, error) {
 			return r.callDependency(v, inv, fn, fargs)
 		})
@@ -211,6 +245,11 @@ func (r *Runner) callDependency(v runtime.VMCaller, inv invocation, fn runtime.V
 	err := callErr
 	if err == nil {
 		err = resultErr(res)
+	}
+	if st := r.currentExitScope(); st != nil {
+		if obs, ok := st.request(); ok && obs.spanID == inv.spanID {
+			err = newExitError(obs.code)
+		}
 	}
 	status := "ok"
 	if err != nil {

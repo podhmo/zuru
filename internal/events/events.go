@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"sync"
@@ -17,11 +18,12 @@ import (
 const SchemaVersion = 3
 
 type ErrorObject struct {
-	Kind      string `json:"kind"`
-	Message   string `json:"message"`
-	Operation string `json:"operation,omitempty"`
-	Cause     string `json:"cause,omitempty"`
-	TrapCode  string `json:"trap_code,omitempty"`
+	Kind              string `json:"kind"`
+	Message           string `json:"message"`
+	Operation         string `json:"operation,omitempty"`
+	Cause             string `json:"cause,omitempty"`
+	TrapCode          string `json:"trap_code,omitempty"`
+	RequestedExitCode *int   `json:"requested_exit_code,omitempty"`
 }
 
 type Event struct {
@@ -97,6 +99,11 @@ func ErrorData(kind, operation string, err error) map[string]any {
 
 func ErrorDataWithTrap(kind, operation string, err error, trapCode string) map[string]any {
 	obj := ErrorObject{Kind: kind, Message: errString(err), TrapCode: trapCode}
+	var exitReq *runtime.ExitRequest
+	if errors.As(err, &exitReq) {
+		code := exitReq.Code
+		obj.RequestedExitCode = &code
+	}
 	if operation != "" {
 		obj.Operation = operation
 	}
