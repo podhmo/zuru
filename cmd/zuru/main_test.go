@@ -719,6 +719,45 @@ func Default() { task.Deps(Fail, Slow) }
 	}
 }
 
+func TestParallelDependencyFailureUsesArgumentOrderAfterDrain(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// FirstFailsLater exits with 7 after a short delay.
+func FirstFailsLater() error { return task.Run("sh", "-c", "sleep 0.15; exit 7") }
+
+// SecondFailsFast exits with 8 immediately.
+func SecondFailsFast() error { return task.Run("sh", "-c", "exit 8") }
+
+// Default runs two failing dependencies.
+func Default() error { task.Deps(FirstFailsLater, SecondFailsFast); return nil }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 {
+		t.Fatalf("run-level error count = %d: %#v", len(errs), errs)
+	}
+	message := errs[0].Data["error"].(map[string]any)["message"].(string)
+	if !strings.Contains(message, "exit status 7") || strings.Contains(message, "exit status 8") {
+		t.Fatalf("dependency error should use the first failing dependency after drain: %q", message)
+	}
+	endStatus := map[string]string{}
+	for _, ev := range eventsOfType(events, "task.end") {
+		endStatus[ev.Task] = ev.Data["status"].(string)
+	}
+	if endStatus["FirstFailsLater"] != "error" || endStatus["SecondFailsFast"] != "error" {
+		t.Fatalf("both failing dependencies should close lifecycle: %#v", endStatus)
+	}
+}
+
 func TestSerialDepsRunInOrder(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
