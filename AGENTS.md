@@ -1,9 +1,5 @@
 # AGENTS.md
 
-## zuru Taskfiles
-
-Use `.agents/skills/zuru-agent-guide/SKILL.md` when writing, running, or machine-consuming zuru Taskfiles. It separates user-side CLI/JSONL guidance from writer-side Taskfile API guidance.
-
 ## Lightweight task ledgers
 
 Use `.agents/skills/todo-md/SKILL.md` for `TODO.md`, open questions, investigation sketch reports, and archive GC.
