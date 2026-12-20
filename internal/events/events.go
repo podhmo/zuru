@@ -40,14 +40,15 @@ type Event struct {
 }
 
 type Emitter struct {
-	mu     sync.Mutex
-	w      io.Writer
-	runID  string
-	seq    atomic.Uint64
-	span   atomic.Uint64
-	closed bool
-	filter func(typ string, data any) bool
-	mirror io.Writer
+	mu        sync.Mutex
+	w         io.Writer
+	runID     string
+	seq       atomic.Uint64
+	span      atomic.Uint64
+	closed    bool
+	filter    func(typ string, data any) bool
+	mirror    io.Writer
+	mirrorErr error
 }
 
 func NewEmitter(w io.Writer) *Emitter {
@@ -66,6 +67,14 @@ func (e *Emitter) SetMirror(w io.Writer) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.mirror = w
+	e.mirrorErr = nil
+}
+
+// MirrorError returns the first mirror write error, if any.
+func (e *Emitter) MirrorError() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.mirrorErr
 }
 
 func (e *Emitter) RunID() string { return e.runID }
@@ -103,7 +112,13 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 	var buf bytes.Buffer
 	_ = json.NewEncoder(&buf).Encode(ev)
 	if e.mirror != nil {
-		_, _ = e.mirror.Write(buf.Bytes())
+		n, err := e.mirror.Write(buf.Bytes())
+		if err == nil && n != len(buf.Bytes()) {
+			err = io.ErrShortWrite
+		}
+		if err != nil && e.mirrorErr == nil {
+			e.mirrorErr = err
+		}
 	}
 	if e.filter != nil && !e.filter(typ, data) {
 		return
