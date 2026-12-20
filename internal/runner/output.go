@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 
+	"github.com/podhmo/minigo"
 	"github.com/podhmo/minigo/runtime"
 	"github.com/podhmo/zuru/internal/events"
 )
@@ -50,6 +51,8 @@ func (w *outputFacade) WriteString(s string) (int, error) {
 func (w *outputFacade) ReadFrom(r io.Reader) (int64, error) {
 	return io.Copy(struct{ io.Writer }{w}, r)
 }
+
+var _ minigo.TaskOutputWriter = (*outputFacade)(nil)
 
 func (w *outputFacade) APIType() reflect.Type { return reflect.TypeFor[*os.File]() }
 func (w *outputFacade) UnwrapHost() any       { return w.File }
