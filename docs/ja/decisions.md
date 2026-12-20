@@ -11,11 +11,11 @@
 
 ## 2026-12-21: quiet run mode
 
-**決定:** `zuru run --quiet` / `-q` は、観測用 event stream を consume しない実行向けの opt-in suppression mode とする。routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。失敗・usage error・cancellation では `error` event と terminal `run.end` event を残す。`list` / `help` / `version` / `doctor` / `init` には適用しない。
+**決定:** `zuru run --quiet` / `-q` は、観測用 event stream を consume しない実行向けの opt-in suppression mode とする。stdout から routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。ただし full JSONL event stream は OS temporary directory の diagnostic log file に mirror し、成功時は削除、失敗・usage error・cancellation 時は保持する。保持した path は terminal `run.end` event の `data.diagnostic_log_path` に入れる。`list` / `help` / `version` / `doctor` / `init` には適用しない。
 
-**理由:** JSONL-first output は agent observability の中心要件だが、jq などで event を読む必要がない side-effect-only の実行では、成功時の metadata や routine output 自体が console / agent context を汚染する。一方、失敗時まで完全に無出力にすると、何が失敗したかを exit code だけから復元できない。
+**理由:** JSONL-first output は agent observability の中心要件だが、jq などで event を読む必要がない side-effect-only の実行では、成功時の metadata や routine output 自体が console / agent context を汚染する。一方、suppressed output を完全に破棄すると、quiet run が失敗したときに原因調査へ必要な command/script output まで失われる。失敗時に stdout へ replay すると大量出力で context 汚染が戻るため、失敗時は file path だけを残す。
 
-**影響:** quiet mode は complete stream invariant の明示的な opt-out であり、debugging、record/replay の検証、machine consumer では default mode を使う。event schema version は変えず、filtering は CLI behavior の追加として扱う。quiet mode で落ちた output は後から再構成できないため、失敗調査が必要な実行では default mode に戻す。
+**影響:** quiet mode は stdout の complete stream invariant の明示的な opt-out だが、失敗時の full event stream は diagnostic log から回復できる。interactive debugging、record/replay の検証、realtime machine consumer では default mode を使う。diagnostic log は command/script output を verbatim に含み secret を含み得る sensitive artifact なので、共有や cleanup は利用者の責務とする。SIGKILL や host crash では成功 run の log も残り得る。event schema version は変えず、filtering/mirroring は CLI behavior の追加として扱う。
 
 **証拠:** [`TestQuietRunSuppressesSuccessfulOutput`](../../cmd/zuru/main_test.go)、[`TestQuietRunKeepsFailureDiagnostics`](../../cmd/zuru/main_test.go)
 
