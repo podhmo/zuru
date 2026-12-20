@@ -2305,6 +2305,34 @@ func Default() error {
 	}
 }
 
+func TestFailedOSEffectKeepsEffectErrorKind(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default returns a filesystem failure.
+func Default() error {
+    return os.Remove("missing.txt")
+}
+`,
+	})
+	code, events := runCLI(t, "run", "--trace-effects", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1: %#v", code, events)
+	}
+	ends := eventsOfType(events, "effect.end")
+	if len(ends) != 1 || ends[0].Data["status"] != "error" {
+		t.Fatalf("effect end mismatch: %#v", ends)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) == 0 || errs[len(errs)-1].Data["error"].(map[string]any)["kind"] != "effect" {
+		t.Fatalf("effect error kind mismatch: %#v", errs)
+	}
+}
+
 func TestOSEffectsUseVirtualWorkingDirectory(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
