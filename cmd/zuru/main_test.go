@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -2067,6 +2068,125 @@ func TestInitCreatesTaskfileAndRefusesOverwrite(t *testing.T) {
 	}
 }
 
+// A built zuru binary must not require the Go toolchain for host-bound
+// execution. Run in a helper process because minigo memoizes toolchain
+// discovery per process.
+func TestRunWithoutGoToolchain(t *testing.T) {
+	const marker = "ZURU_TEST_RUN_WITHOUT_GO"
+	if os.Getenv(marker) == "1" {
+		taskfile := os.Getenv(marker + "_TASKFILE")
+		outDir := os.Getenv(marker + "_OUT")
+		runToFile := func(name string, args ...string) {
+			t.Helper()
+			f, err := os.Create(filepath.Join(outDir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code := runMain(context.Background(), append(args, "-f", taskfile), f)
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if code != 0 {
+				t.Fatalf("%s exit code = %d", name, code)
+			}
+		}
+		runToFile("list.jsonl", "list")
+		runToFile("run.jsonl", "run")
+		return
+	}
+
+	dir := t.TempDir()
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	src := `//go:build task
+
+package main
+
+import (
+    "fmt"
+    "os"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default writes output through host-bound packages.
+func Default() error {
+    fmt.Println("fmt-ok")
+    if err := os.MkdirAll("out", 0755); err != nil { return err }
+    if err := os.WriteFile("out/marker", []byte("ok"), 0644); err != nil { return err }
+    task.Log("done")
+    return nil
+}
+`
+	if err := os.WriteFile(taskfile, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	emptyBin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(emptyBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRunWithoutGoToolchain$")
+	cmd.Env = append(os.Environ(),
+		marker+"=1",
+		marker+"_TASKFILE="+taskfile,
+		marker+"_OUT="+dir,
+		"PATH="+emptyBin,
+		"GOROOT="+filepath.Join(dir, "missing-goroot"),
+	)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("helper process: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out", "marker")); err != nil {
+		t.Fatalf("host-bound os effect missing: %v", err)
+	}
+	for _, name := range []string{"list.jsonl", "run.jsonl"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := decodeEvents(t, b)
+		end := eventsOfType(events, "run.end")
+		if len(end) != 1 || end[0].Data["status"] != "ok" {
+			t.Fatalf("%s run.end mismatch: %#v", name, events)
+		}
+		for _, ev := range eventsOfType(events, "load.package") {
+			if _, hasErr := ev.Data["error"]; hasErr {
+				t.Fatalf("%s has speculative host-internal load error: %#v", name, ev.Data)
+			}
+		}
+	}
+}
+
+func TestDoctorWithoutGoCommandDegradesToolingChecks(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default runs the task.
+func Default() error { return nil }
+`,
+	})
+	path := filepath.Join(dir, "Taskfile.go")
+	t.Setenv("PATH", t.TempDir())
+
+	code, events := runCLI(t, "doctor", "-f", path)
+	if code != 0 {
+		t.Fatalf("doctor exit code = %d: %#v", code, events)
+	}
+	checks := eventsOfType(events, "doctor.check")
+	byName := map[string]testEvent{}
+	for _, ev := range checks {
+		byName[ev.Data["check"].(string)] = ev
+	}
+	if byName["go_toolchain"].Data["status"] != "warn" {
+		t.Fatalf("go_toolchain check mismatch: %#v", checks)
+	}
+	if got := byName["named_file_smoke"].Data["message"]; got != "go test named-file smoke check skipped" {
+		t.Fatalf("named_file_smoke message mismatch: %#v", checks)
+	}
+}
+
 func TestDoctorReportsToolingGuidance(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Taskfile.go")
@@ -2111,6 +2231,9 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"nested event forwarding into the parent event stream is not guaranteed",
 		"GOFLAGS=-tags=task",
 		"go doc github.com/podhmo/zuru/task",
+		"host-bound task APIs and host-bound standard-library packages work without the go command",
+		"task.Output(name string, args ...string) (string, error); empty output in dry-run",
+		"editor and go doc support need the module dependency; zuru runtime execution does not",
 		"zuru init creates a representative starter Taskfile",
 		"the working directory is the Taskfile directory",
 		"zuru list is static discovery; zuru run is the execution check",

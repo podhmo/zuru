@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: bare binary runtime boundary
+
+**決定:** ビルド済み zuru binary の runtime は `go` command 常駐を前提にしない。`zuru list` / `zuru run` は task API、host-bound stdlib package、local module source、local replace、既存 module cache の source を Go toolchain なしで解釈できることを初期 contract とする。source-only stdlib package は readable な GOROOT、external module source は local source または populated module cache を必要とし、zuru は module download を行わない。bundled GOROOT artifact や完全 self-contained interpreter distribution は初期 scope にしない。upstream 側の問題は [minigo#1578](https://github.com/podhmo/minigo/issues/1578) で追跡する。
+
+**理由:** zuru は Taskfile を compile せず interpret するため、host-bound surface が中心の task では Go toolchain が runtime dependency になる必要がない。一方、source interpretation は実 source を読むため、GOROOT や module cache が存在しない環境まで保証するには distribution artifact を大きくする必要がある。
+
+**影響:** `go` command は GOROOT/GOMODCACHE discovery の hint と editor/type-check/`go doc`/`go test` のための optional integration に留める。source-only import の解決不能は missing runtime artifact として load error にする。release binary の static linking / libc 保障は別論点として残す。host binding が type metadata のために試す speculative source lookup の miss は、package materialization ではないため user-facing な `load.package` error にしない。
+
+**証拠:** [bare binary exploration run2](../sketch/ja/2026-12-20-bare-binary-exploration-run2.md)、[minigo#1578](https://github.com/podhmo/minigo/issues/1578)、[`TestRunWithoutGoToolchain`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-20: portable command trace working directories
 
 **決定:** command working directory が Taskfile directory 内にある場合、record fixture には既存の absolute `dir` に加えて additive な `dir_rel` を保存する。replay では `dir_rel` を現在の Taskfile directory から復元して canonical key を作る。Taskfile directory 外の command は absolute `dir` だけを持ち、checkout-independent fixture の対象外とする。

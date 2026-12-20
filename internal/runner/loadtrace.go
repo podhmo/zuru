@@ -16,6 +16,14 @@ type tracingResolver struct {
 
 func (r *tracingResolver) Locate(ctx context.Context, fromDir, importPath string) (*resolve.PackageMeta, error) {
 	meta, err := r.inner.Locate(ctx, fromDir, importPath)
+	if err != nil && fromDir == "" {
+		if _, declared := r.declared[importPath]; !declared {
+			// Host bindings speculatively look up source twins for type metadata.
+			// A miss materializes no package and can still leave the host binding
+			// usable, so it is not a user-facing load failure.
+			return meta, err
+		}
+	}
 	data := map[string]any{
 		"operation":             "locate",
 		"requested_import_path": importPath,

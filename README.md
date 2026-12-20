@@ -10,6 +10,10 @@ zuru is a JSONL-first task runner that uses minigo to execute real Go code direc
 go install github.com/podhmo/zuru/cmd/zuru@main
 ```
 
+## Runtime and Go toolchain
+
+A built zuru binary interprets Taskfiles internally, so `zuru list` and `zuru run` do not themselves require a Go compiler or a Go module. The zuru `task` API and host-bound standard-library operations are available without the `go` command. Source-only standard-library packages need a readable GOROOT, and external module source needs local source or an existing module cache. `os` type constructors backed by source-interpreted `io/fs` types, such as `os.PathError` and `os.FileMode`, still need that source; see [minigo#1580](https://github.com/podhmo/minigo/issues/1580). Development tooling such as editors, gopls, `go doc`, and `go test` still requires the Go toolchain.
+
 ## Quick start
 
 Run the following in an empty directory:
