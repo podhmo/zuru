@@ -1,9 +1,9 @@
-# zuru 設計 (draft)
+# zuru 要求仕様 (draft)
 
 status: draft
 created: 2026-12-19
 
-この文書は draft であり、確定していない設計論点は [open questions](open-questions.md) に分離する。実装着手前に、そこに残る論点ごとに `experiments/` と `docs/sketch/ja/` で検証を行う。
+この文書は zuru の要求仕様である。設計判断の理由・検証結果・upstream triage の履歴は [decisions.md](decisions.md) に記録し、未解決の論点は [open questions](open-questions.md) に分離する。実験の詳細は `docs/sketch/ja/` に残し、この文書には現在の要求と制約だけを書く。
 
 ## 1. 目的
 
@@ -16,25 +16,16 @@ zuru は、Go source で書かれた Taskfile を [minigo](https://github.com/po
 
 zuru は `minigo/examples/task-run` のコンセプトを引き継ぐが、example の再掲ではなく、外部 repository に置く実用ツールとして作る。
 
-## 2. 背景と example との差分
+## 2. 背景
 
-`minigo/examples/task-run` は、minigo が tool-shaped consumer を書けるかを検証する proof of concept だった。そこでは次のことが確認済みである。
+zuru は `minigo/examples/task-run` の実行 model を product 用に再設計したものである。example から引き継ぐ前提は次の通り。
 
-- exported Go function を task として discovery できる
-- `task.Deps` / `task.SerialDeps` / `task.F` による依存実行、dedup、cycle 検出ができる
-- script の virtual cwd を Taskfile の directory に固定できる
-- `os` や `os/exec` の binding を差し替えることで dry-run を実現できる
+- exported Go function を task として discovery する
+- `task.Deps` / `task.SerialDeps` / `task.F` による依存実行、dedup、cycle 検出を行う
+- script の virtual cwd を Taskfile directory に固定する
+- `os` や `os/exec` の binding 差し替えによって effect boundary を作る
 
-一方で example には次の制約がある。
-
-- stdout/stderr に人間向けの生テキストを出す
-- `fmt.Println`、直接の `os.Stdout` への write、子 process の出力が混ざり、機械処理できない
-- error は人間向け message であり、agent が状態遷移を復元しにくい
-- task package が minigo repository 内の example path に置かれている
-- CLI が最小限で、run/list/version/help の出力 contract がない
-- cancellation、出力 capture、イベント相関、interceptor の保証範囲が曖昧である
-
-zuru は example の実行 model は再利用しつつ、output model と package 構造を最初から product 用に設計する。
+一方、zuru は example の人間向け出力 model を採用しない。stdout/stderr の生テキスト混在、人間向け error message、最小限 CLI、曖昧な cancellation/output capture/event correlation/interceptor coverage を product requirement として再定義する。
 
 ## 3. 用語
 
@@ -85,7 +76,7 @@ internal/events/   JSONL schema、event emitter、stream writer
 internal/execer/   subprocess execution と output capture
 internal/effects/  os / os/exec interception
 task/              Taskfile から import する public stub package
-docs/ja/           日本語 design / notes
+docs/ja/           日本語 requirements / decisions / notes
 ```
 
 `task` package だけが public script API である。runner や event 内部は `internal` に置き、最初は Go library としての再利用を約束しない。
@@ -134,7 +125,7 @@ task として認める shape は次に限定する。
 
 generic function、method、非 exported function、上記以外の引数、error 以外の返り値は task にしない。helper function としては自由に使える。
 
-minigo は CLI string を `int` や `bool` に暗黙変換しない。zuru は static signature を読み、positional string の parse または canonical JSON value から host 側で typed value を作って `RunFiles` / `Call` に渡す。foundation では従来通り string params から実装し、typed conversion は同じ contract の拡張として後続で実装する。検証は [task args と error taxonomy の検証](../sketch/ja/2026-12-19-task-invocation-errors.md) に記録した。
+minigo は CLI string を `int` や `bool` に暗黙変換しない。zuru は static signature を読み、positional string の parse または canonical JSON value から host 側で typed value を作って `RunFiles` / `Call` に渡す。foundation では従来通り string params から実装し、typed conversion は同じ contract の拡張として後続で実装する。
 
 ### 6.1 file loading scope
 
@@ -154,8 +145,6 @@ zuru は example の `LoadDirScope` ベースの sibling 自動取り込みを�
 
 実行そのものは Go module を要求しない。`github.com/podhmo/zuru/task` は host binding が shadow するため、module-less directory の Taskfile でも実行できる。一方、editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。`//go:build task` 付き file は通常の `go test` / `go build` / gopls diagnostics から外れるため、whole-package check には `-tags task` または `GOFLAGS=-tags=task` を使う。root Taskfile は application package と namespace を共有し、helper name collision は `-tags task` の type-check で見える。初期版は execution を優先し、editor support の導線 (`zuru init` / `doctor`) は後続課題とする。
 
-explicit file set の検証は [file loading scope の比較](../sketch/ja/2026-12-19-file-loading-scope.md)、Go tooling UX の検証は [Taskfile の Go tooling UX の検証](../sketch/ja/2026-12-19-taskfile-go-tooling.md) に記録した。
-
 ### 6.2 load trace
 
 zuru は loading scope を invocation だけで推測させず、logical load trace として JSONL event に出す。raw resolver event の生転写ではなく、declared dependency と実際の materialization を分ける。
@@ -171,11 +160,9 @@ zuru は loading scope を invocation だけで推測させず、logical load tr
 
 `LoadDirScope` は entry file selection が resolver を通らないため、wrapper resolver では entry scope の load trace を作れない。成功後の `pkg.GoFiles` は読めるが、parse/index error 時には失われる。これも zuru が automatic sibling loading を採らない理由である。
 
-load trace の検証は [load trace の検証](../sketch/ja/2026-12-19-load-trace.md)、host/user/internal 分類の検証は [logical load trace の host/user/internal 分類の検証](../sketch/ja/2026-12-19-load-classification.md)、`InitMode` の検証は [minigo InitMode の検証](../sketch/ja/2026-12-19-init-mode.md) に記録した。
-
 ### 6.3 subdirectory task
 
-subdirectory task の扱いは目的別に分ける。検証は [subdirectory task の呼び方](../sketch/ja/2026-12-19-subdirectory-tasks.md)、composition policy の整理は [composition model と cache policy の整理](../sketch/ja/2026-12-19-composition-cache-policy.md) に記録した。
+subdirectory task の扱いは目的別に分ける。
 
 - reusable logic は same-module subpackage として普通に Go import する。これは task composition ではなく code reuse として扱う
 - independent な subdirectory task set は `zuru run -f subdir/Taskfile.go` で直接実行できるようにする。cwd と module context は subdir 側に anchor する
@@ -204,7 +191,7 @@ nested module 内の import を持たない named file は root engine でも実
 | `task.Log(args ...any)` | structured log event を出す |
 | `task.Env(name string)` | environment variable を読む |
 
-`task.Target` は script が explicit に呼ぶ mtime helper であり、zuru が task body を自動で省略する cache ではない。output cache や content-hash based invalidation は zuru の core value に入れない。correct cache には input declaration、env/cwd dependency、tool version、partial write、fake replay との整合が必要であり、observability contract が安定する前に入れると「何が実行されなかったか」の説明が難しくなる。cache policy の整理は [composition model と cache policy の整理](../sketch/ja/2026-12-19-composition-cache-policy.md) に記録した。
+`task.Target` は script が explicit に呼ぶ mtime helper であり、zuru が task body を自動で省略する cache ではない。output cache や content-hash based invalidation は zuru の core value に入れない。
 
 `task.Output` で capture された stdout は、外部へ出た output ではないので通常は event 化しない。byte 数、exit status、stderr は `cmd.end` / `cmd.stderr` で観測できる。ただし explicit な command record fixture には stdout/stderr/exit code を保存する。これは script の control flow を replay するために必要で、通常 output への自動露出とは分ける (§13)。
 
@@ -339,7 +326,7 @@ event を JSON object にできても、並列実行時に「どの task が出�
 
 「出力を全部 JSONL にする」を実現する上で最重要なのは、script が zuru の emitter を bypass しないことである。example では `fmt.Println` と `os.Stdout` 経由の write は runner の stdout writer に向くが、それは生テキスト stream であり、event 化されていない。さらに `os.Stderr` は real file のままで、direct write や `cmd.Stderr = os.Stderr` を持つ子 process は host process の stderr に直通する。zuru では stdout/stderr の両方を初期要件として emitter に集約する。
 
-実装方針は [output interception surface の検証](../sketch/ja/2026-12-19-output-interception-surface.md) で確認した通り、次の順で実装する。minigo v0.1.0 にはすでに `os.Stdout` を engine configured output に向ける facade があるため、stdout の byte stream は `minigo.WithOutput` に渡す writer で capture できる。stderr には同等の abstraction がないため、zuru 側で補う。builtin `print` / `println` だけは script-visible binding を通らず、minigo v0.1.0 では zuru 側で capture できない。
+実装方針は次の順とする。minigo v0.1.0 にはすでに `os.Stdout` を engine configured output に向ける facade があるため、stdout の byte stream は `minigo.WithOutput` に渡す writer で capture できる。stderr には同等の abstraction がないため、zuru 側で補う。builtin `print` / `println` だけは script-visible binding を通らず、minigo v0.1.0 では zuru 側で capture できない。
 
 1. `fmt` / direct `os.Stdout` write は `minigo.WithOutput` に渡す JSONL event writer に集約する
 2. interpreted `os` package の `Stderr` symbol を、同様の event writer に forward する facade に差し替える
@@ -347,11 +334,11 @@ event を JSON object にできても、並列実行時に「どの task が出�
 4. observed command は direct `exec.Command` の Go semantics を主要 surface の範囲で保持する。`cmd.Dir` / `cmd.Env` / `cmd.Stdout` / `cmd.Stderr` の field mutation を受け取り、stdio facade が設定された場合は event writer 側へ流す。未設定なら Go と同じく output を外部へ出さない
 5. `task.Sh` / `task.Run` / `task.RunIn` は最初から observed command を使い、明示的に zuru の output stream へ接続する
 
-stderr facade は minigo internal の stdout facade を真似て、`*os.File` を embed しつつ `Write` / `WriteString` / `ReadFrom` を event writer に forward する host object として実装する。fixture では direct write、`fmt.Fprint(os.Stderr, ...)`、`cmd.Stderr = os.Stderr` を持つ子 process output を capture でき、`APIType` で `%T` を `*os.File` にできた。zuru から minigo internal package は import できないため、これは upstream API がない間の interim implementation とする。engine-controlled stderr は stdout/stderr の対称性という minigo 側メリットがあるが、現時点では facade による具体的な破綻を確認していない。host unwrap や `*os.File` 互換性で不足した場合は zuru 内に複雑な例外処理を増やさず、その evidence を [minigo#1567](https://github.com/podhmo/minigo/issues/1567) に追加する。
+stderr facade は minigo internal の stdout facade を真似て、`*os.File` を embed しつつ `Write` / `WriteString` / `ReadFrom` を event writer に forward する host object として実装する。対象 surface は direct write、`fmt.Fprint(os.Stderr, ...)`、`cmd.Stderr = os.Stderr` を持つ子 process output とし、`APIType` で `%T` を `*os.File` に見せる。zuru から minigo internal package は import できないため、これは upstream API がない間の interim implementation とする。host unwrap や `*os.File` 互換性で不足した場合は zuru 内に複雑な例外処理を増やさず、その evidence を [minigo#1567](https://github.com/podhmo/minigo/issues/1567) に追加する。
 
-observed command は `*exec.Cmd` 互換の見た目を持つ host object として実装する。fixture では `Run` / `Output` / `Start` / `Wait`、`Dir` / `Env` / `Stdout` / `Stderr` field mutation、`CommandContext` replacement、`APIType` による `%T` 表示を確認した。一方、`Process` / `ProcessState` / pipe API / in-flight cancellation / platform-specific fields は未検証なので、初期版は対応 surface を明示し、未対応 member は silent fallback せず error にする。minigo 側の不足があれば zuru 側で無理に workaround せず、必要な upstream change として分ける。
+observed command は `*exec.Cmd` 互換の見た目を持つ host object として実装する。初期対応 surface は `Run` / `Output` / `Start` / `Wait` / `CombinedOutput`、`Dir` / `Env` / `Stdout` / `Stderr` / `Stdin` field mutation、`CommandContext` replacement、`APIType` による `%T` 表示とする。`Process` / `ProcessState` / pipe API / in-flight cancellation / platform-specific fields は初期対応 surface に入れず、未対応 member は silent fallback せず error にする。minigo 側の不足があれば zuru 側で無理に workaround せず、必要な upstream change として分ける。
 
-file mutation には central hook がない。初期 zuru は upstream API がない間の interim implementation として high-value mutator の explicit coverage に留める。trusted dry-run の精度を上げる returned handle coverage は重要だが、complete coverage は minigo upstream の責務範囲を大きく広げるため即時前提にはしない。use case と design tradeoff は [minigo#1570](https://github.com/podhmo/minigo/issues/1570) に説明する。対象は package-level filesystem mutator (`Chmod`, `Create`, `CreateTemp`, `Link`, `Mkdir`, `MkdirAll`, `MkdirTemp`, `OpenFile`, `Remove`, `RemoveAll`, `Rename`, `Symlink`, `Truncate`, `WriteFile`) と environment/process-state mutator (`Chdir`, `Clearenv`, `Setenv`, `Unsetenv`) を優先する。patch した package-level API は source-interpreted package 経由でも観測できるが、patch していない API、`OpenFile` / `Create` が返す file handle の method call、host-internal code、subprocess 内部の mutation は coverage 外である。event/data/docs に selected coverage であることを出し、interim implementation では filesystem mutation の全量 capture を保証しない。検証は [file effect coverage policy の検証](../sketch/ja/2026-12-19-file-effect-coverage.md) に記録した。
+file mutation には central hook がない。初期 zuru は upstream API がない間の interim implementation として high-value mutator の explicit coverage に留める。trusted dry-run の精度を上げる returned handle coverage は重要だが、complete coverage は minigo upstream の責務範囲を大きく広げるため即時前提にはしない。use case と design tradeoff は [minigo#1570](https://github.com/podhmo/minigo/issues/1570) に説明する。対象は package-level filesystem mutator (`Chmod`, `Create`, `CreateTemp`, `Link`, `Mkdir`, `MkdirAll`, `MkdirTemp`, `OpenFile`, `Remove`, `RemoveAll`, `Rename`, `Symlink`, `Truncate`, `WriteFile`) と environment/process-state mutator (`Chdir`, `Clearenv`, `Setenv`, `Unsetenv`) を優先する。patch した package-level API は source-interpreted package 経由でも観測できるが、patch していない API、`OpenFile` / `Create` が返す file handle の method call、host-internal code、subprocess 内部の mutation は coverage 外である。event/data/docs に selected coverage であることを出し、interim implementation では filesystem mutation の全量 capture を保証しない。
 
 保証範囲は次の通り。
 
@@ -396,8 +383,6 @@ independent run 同士で engine/session を使い回さない。同じ engine/s
 
 将来 long-lived host が same module / same construction options の repeated runs を扱う場合、`Engine.NewSession` で run ごとの execution state isolate は可能である。ただし `task` binding のように run-scoped state を持つ host package は session へ fresh な binding を再 bind してから実行する。module context、cwd、argv、output、host policy が変わる場合や再 bind が困難な場合は per-run engine にする。`AssetCache` は FileSet、parsed files、package indexes だけを共有し、package state は共有しないため、独立 engine 間で共有してよい。session をまたいだ package object の cache や共有はしない。
 
-検証は [engine/session lifecycle の検証](../sketch/ja/2026-12-19-engine-session-lifecycle.md) に記録した。
-
 ## 12. dry-run
 
 dry-run も通常 run と同じ JSONL schema を使う。人間向けの `echo command` や `# os.WriteFile ...` は出さない。
@@ -413,7 +398,7 @@ direct `os/exec` も observed command が dry-run mode を理解するため、T
 
 ## 13. command trace / fake replay
 
-zuru は command fake を外部 wrapper や PATH hack ではなく command execution layer に埋め込む。目的は、実コマンドなしで task の結合結果や output-dependent branch を test できるようにすることである。検証は [command fake/spy/trace の検証](../sketch/ja/2026-12-19-command-fake-trace.md) と [parallel command replay key と secret policy の検証](../sketch/ja/2026-12-19-parallel-command-replay-key.md) に記録した。
+zuru は command fake を外部 wrapper や PATH hack ではなく command execution layer に埋め込む。目的は、実コマンドなしで task の結合結果や output-dependent branch を test できるようにすることである。
 
 CLI shape は次を基本形とする。
 
@@ -431,7 +416,7 @@ zuru run --replay-commands trace.jsonl Build
 - record fixture は sensitive artifact と見なす。自動 redaction を保証せず、commit する場合は利用者が review/sanitize する
 - stdin と explicit env は値ではなく canonical digest を key material として保存する。inherited environment は全量保存しない
 
-並列実行時の replay key は canonical argv、normalized dir、stdin digest、explicit env digest、per-key occurrence counter から作る。argv+dir+occurrence だけでは same-argv parallel command の logical identity が入れ替わることを実験で確認した。argv/dir/stdin/env が完全に同じ並列 command が異なる output を返す場合、初期版は deterministic replay の対象外とする。explicit fake label は direct `os/exec` と Go source 互換の surface が重いため初期 scope に入れない。
+並列実行時の replay key は canonical argv、normalized dir、stdin digest、explicit env digest、per-key occurrence counter から作る。argv/dir/stdin/env が完全に同じ並列 command が異なる output を返す場合、初期版は deterministic replay の対象外とする。explicit fake label は direct `os/exec` と Go source 互換の surface が重いため初期 scope に入れない。
 
 ## 14. cancellation と timeout
 
@@ -485,19 +470,8 @@ event schema は additive change を許し、既存 field の意味変更や削�
 ## 18. 初期の実装リスク
 
 - builtin `print` / `println` は host process stderr 直通で、zuru の `os.Stderr` facade では capture できない。upstream で engine-controlled output にならない場合、zuru の output contract に例外として残る。
-- `os.Stderr` facade は basic write と command wiring では動いたが、`*os.File` を強く期待する operation では衝突する可能性がある。衝突した場合は zuru 内に複雑な例外処理を増やさず、minigo への upstream change を検討する。
+- `os.Stderr` facade の初期対応 surface は basic write と command wiring に限定する。`*os.File` を強く期待する operation では衝突する可能性がある。衝突した場合は zuru 内に複雑な例外処理を増やさず、minigo への upstream change を検討する。
 - `exec.Cmd` 互換 proxy は public field と method surface が広い。初期版は task runner で使われる主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdout`, `Stderr`, `Stdin`) に限定し、未対応 member は silent fallback せず error にする。
 - minigo の host value reflection で不足が見つかった場合、zuru 内に複雑な workaround を置かず、minigo upstream の課題として分離する。
 - load trace の raw resolver event は host-internal source load (`io/fs` など) を含み、host-bound import を含まない。classification heuristic が不十分な場合は zuru 内で曖昧さを隠さず、minigo upstream の tracing hook を検討する。
 - record fixture は captured stdout/stderr を verbatim で保存するため secret を残しやすい。zuru は fixture を sensitive artifact として扱い、stdin/env は canonical digest に留めるが、commit 前の review/sanitize は利用者の責務とする。
-
-## 19. 設計上の確定事項
-
-- zuru process の stdout は machine-readable JSONL、zuru 自身は process stderr を通常使わない
-- human-readable rendering は zuru の主出力に混ぜない
-- task model は mage-like な Go function で、YAML DSL にはしない
-- Taskfile は trusted code で、sandbox を目的にしない
-- `init` の実行自体は防がない。loading scope は explicit input と logical load trace で説明可能にする
-- example の effect-boundary idea は維持するが、dry-run の文字列ではなく structured event を出す
-- command fake は外部 wrapper ではなく zuru の command execution layer に埋め込む
-- public API は `task` package に限定し、runner internals は自由に変えられるようにする
