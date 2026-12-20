@@ -279,7 +279,7 @@ func (r *Runner) RunTask(ctx context.Context, spec TaskSpec) error {
 	start := time.Now()
 	r.emitter.EmitContext("task.start", spanID, "", spec.Name, map[string]any{
 		"name":   spec.Name,
-		"args":   spec.Args,
+		"args":   eventArgs(argv),
 		"origin": "explicit",
 	})
 	res, callErr := r.engine.RunFiles(ctx, r.files, spec.Name, argv...)
