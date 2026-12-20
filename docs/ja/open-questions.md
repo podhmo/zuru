@@ -5,3 +5,4 @@
 ## Open questions
 
 - [ ] **bare-binary-release-linking**: release binary の static linking / libc 保障方針が未決。core runtime contract とは独立に、配布 artifact が target environment の libc/dynamic loader に依存してよいか、gorelease/build matrix で static binary を保証するかを決める。証拠: [bare binary exploration run2](../sketch/ja/2026-12-20-bare-binary-exploration-run2.md)。
+- [ ] **dependency-graph-product-surface**: dependency graph visualization を正式化するか、する場合の surface が未決。選択肢は external JSONL-to-d2 converter のままにする、`zuru graph` command にする、graph artifact event を JSONL schema に足す、のいずれかまたは併用。observed execution graph である制約をどこへ明示するかも併せて決める。証拠: [dependency graph の d2 可視化実験](../sketch/ja/2026-12-21-dependency-graph-d2.md)。
