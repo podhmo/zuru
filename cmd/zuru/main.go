@@ -47,9 +47,15 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 
 	opts, err := parseOptions(cmd, argv[1:])
 	if err != nil {
+		if cmd == "run" && hasQuietFlag(argv[1:]) {
+			emitter.SetFilter(quietEventFilter)
+		}
 		emitRunStart(emitter, cmd, argv, nil, nil, false)
 		emitter.Emit("error", zuruevents.ErrorData("usage", cmd, err))
 		return emitRunEnd(emitter, started, "error", 2, 0, 0, 0)
+	}
+	if opts.quiet {
+		emitter.SetFilter(quietEventFilter)
 	}
 	emitRunStart(emitter, cmd, argv, opts.files, opts.tasks, opts.dryRun)
 
@@ -126,6 +132,7 @@ type cliOptions struct {
 	tasks          []runner.TaskSpec
 	positionals    []string
 	dryRun         bool
+	quiet          bool
 	traceEffects   bool
 	recordCommands string
 	replayCommands string
@@ -136,6 +143,11 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case a == "--quiet" || a == "-q":
+			if cmd != "run" {
+				return opts, fmt.Errorf("--quiet is only valid for run")
+			}
+			opts.quiet = true
 		case a == "--dry-run":
 			if cmd != "run" {
 				return opts, fmt.Errorf("--dry-run is only valid for run")
@@ -236,6 +248,30 @@ func optionValue(args []string, i *int, arg, name string) (string, error) {
 		return "", fmt.Errorf("%s needs a value", name)
 	}
 	return args[*i], nil
+}
+
+func hasQuietFlag(args []string) bool {
+	for _, arg := range args {
+		if arg == "--quiet" || arg == "-q" {
+			return true
+		}
+	}
+	return false
+}
+
+func quietEventFilter(typ string, data any) bool {
+	if typ == "error" {
+		return true
+	}
+	if typ != "run.end" {
+		return false
+	}
+	fields, ok := data.(map[string]any)
+	if !ok {
+		return true
+	}
+	status, _ := fields["status"].(string)
+	return status != "ok"
 }
 
 func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, tasks []runner.TaskSpec, dryRun bool) {
@@ -372,7 +408,7 @@ func helpText() string {
 
 Usage:
   zuru list [-f Taskfile.go ...]
-  zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [Task[:arg1,arg2] ...]
+  zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [--quiet] [Task[:arg1,arg2] ...]
   zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod"}}'
@@ -396,6 +432,9 @@ Task selection:
 
 Execution model:
   the working directory is the Taskfile directory, not necessarily the caller's shell directory
+  --quiet (-q) suppresses routine events and task/command output; successful runs print nothing
+  failed or cancelled quiet runs still print error events and a terminal run.end event
+  use quiet mode only when the JSONL event stream is not being consumed for observability
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
   zuru list is static discovery; zuru run is the execution check
   explicitly named files load even when build tags would exclude them

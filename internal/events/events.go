@@ -45,10 +45,18 @@ type Emitter struct {
 	seq    atomic.Uint64
 	span   atomic.Uint64
 	closed bool
+	filter func(typ string, data any) bool
 }
 
 func NewEmitter(w io.Writer) *Emitter {
 	return &Emitter{w: w, runID: newRunID()}
+}
+
+// SetFilter installs an event filter. Returning false drops the event.
+func (e *Emitter) SetFilter(filter func(typ string, data any) bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.filter = filter
 }
 
 func (e *Emitter) RunID() string { return e.runID }
@@ -68,6 +76,9 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.closed {
+		return
+	}
+	if e.filter != nil && !e.filter(typ, data) {
 		return
 	}
 	ev := Event{

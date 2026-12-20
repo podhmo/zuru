@@ -549,6 +549,79 @@ func Default() error {
 	}
 }
 
+func TestQuietRunSuppressesSuccessfulOutput(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "fmt"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default produces routine output.
+func Default() error {
+    fmt.Println("script-out")
+    task.Log("script-log")
+    return task.Run("sh", "-c", "printf 'command-out\\n'")
+}
+`,
+	})
+	var buf bytes.Buffer
+	code := runMain(context.Background(), []string{"run", "--quiet", "-f", filepath.Join(dir, "Taskfile.go")}, &buf)
+	if code != 0 {
+		t.Fatalf("exit code = %d, output=%q", code, buf.String())
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("quiet successful run wrote output: %q", buf.String())
+	}
+}
+
+func TestQuietRunKeepsFailureDiagnostics(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "errors"
+    "fmt"
+)
+
+// Fail produces output before failing.
+func Fail() error {
+    fmt.Println("before-failure")
+    return errors.New("boom")
+}
+`,
+	})
+	code, events := runCLI(t, "run", "-q", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	if len(events) != 2 || events[0].Type != "error" || events[1].Type != "run.end" {
+		t.Fatalf("quiet failure event types mismatch: %#v", events)
+	}
+	errObj := events[0].Data["error"].(map[string]any)
+	if errObj["kind"] != "task" || !strings.Contains(errObj["message"].(string), "boom") {
+		t.Fatalf("quiet failure error mismatch: %#v", errObj)
+	}
+	if events[1].Data["status"] != "error" || events[1].Data["exit_code"] != float64(1) {
+		t.Fatalf("quiet run.end mismatch: %#v", events[1])
+	}
+}
+
+func TestQuietUsageErrorStaysQuiet(t *testing.T) {
+	code, events := runCLI(t, "run", "--quiet", "--unknown")
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	if len(events) != 2 || events[0].Type != "error" || events[1].Type != "run.end" {
+		t.Fatalf("quiet usage event types mismatch: %#v", events)
+	}
+}
+
 func TestCommandFailureHasExitCode(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
@@ -2236,6 +2309,7 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"editor and go doc support need the module dependency; zuru runtime execution does not",
 		"zuru init creates a representative starter Taskfile",
 		"the working directory is the Taskfile directory",
+		"--quiet (-q) suppresses routine events and task/command output",
 		"zuru list is static discovery; zuru run is the execution check",
 		"Taskfiles are trusted code",
 		"[]string parameters require --task-json",
