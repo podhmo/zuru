@@ -199,11 +199,11 @@ nested module 内の import を持たない named file は root engine でも実
 
 ## 8. CLI
 
-操作系 output はすべて stdout の JSONL にする。zuru 自身は stderr を通常利用しない。Go runtime panic など制御できない出力が stderr に出た場合は contract 違反ではなく bug として扱う。
+操作系 output は default ですべて stdout の JSONL にする。zuru 自身は stderr を通常利用しない。Go runtime panic など制御できない出力が stderr に出た場合は contract 違反ではなく bug として扱う。例外として、観測用 event stream を consume しない `zuru run --quiet` だけは opt-in で routine event を suppress する。
 
 ```sh
 zuru list [-f Taskfile.go ...]
-zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [Task ...]
+zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [--quiet] [Task ...]
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod","dry_run":true}}'
 zuru version
@@ -220,11 +220,12 @@ zuru -h
 - canonical な structured invocation は repeated `--task-json` とする。comma・空白・JSON array・bool/int を確実に渡す場合はこちらを使う。`args` array は declaration order、`params` object は Go parameter name に対応する。両方の同時指定、unknown/missing/duplicate param、conversion failure は usage error にする
 - Go には default argument がないため、zuru は default value や暗黙 zero value 補完をしない。required param の省略は常に usage error にする
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
+- `--quiet` / `-q` は `run` 専用の suppression mode とする。routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。失敗・usage error・cancellation では `error` event と terminal `run.end` event を残す。出力を観測しない side-effect-only の実行向けであり、debugging や JSONL consumer には使わない
 - 引数なしは usage error とし、error message は `zuru help` を案内する
 - `zuru help` / `--help` / `-h` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる。`zuru version` / `--version` は `version` event を出す
 - writer 向け public `task` API reference の canonical source は `go doc github.com/podhmo/zuru/task` / pkg.go.dev とする。binary には full reference を埋め込まないが、`zuru help` は compact な API inventory と exact reference への導線を示し、`zuru init` は representative starter Taskfile を生成する。dry-run/replay など CLI operational semantics の入口は help text に残す
 
-`zuru list` は `task.info` event を task ごとに出す。`run` / `list` / `version` / `help` のいずれも `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。人間向け renderer は必要になった時点で JSONL を stdin に取る別 command として検討する。初期版では jq などの外部 tool に任せる。
+`zuru list` は `task.info` event を task ごとに出す。default では `run` / `list` / `version` / `help` のいずれも `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。`run --quiet` はこの invariant の明示的な opt-out であり、成功時は event stream を作らず、失敗時だけ error diagnostics を残す。人間向け renderer は必要になった時点で JSONL を stdin に取る別 command として検討する。初期版では jq などの外部 tool に任せる。
 
 ### exit status
 
@@ -465,6 +466,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - error taxonomy test: parse/load error、trap code、panic、task error return、cancellation が error object kind と exit status に写像される
 - dependency test: dedup、parallel/serial、cycle が deadlock せず error になる
 - output capture test: `fmt.Println`、`os.Stdout`、`task.Log`、`task.Run`、direct `exec.Command`
+- quiet mode test: 成功時は無出力、失敗時は `error` / `run.end` を残し、routine output と lifecycle event を suppress する
 - dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る。coverage 外の returned-handle mutation を成功したかのように見せない
 - cwd test: 相対 path が Taskfile directory に固定される
 - file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない

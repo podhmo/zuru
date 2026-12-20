@@ -59,6 +59,11 @@ zuru run Build | jq -r 'select(.type=="run.end")'
 
 Agents should consume the JSONL directly rather than scraping a rendered form.
 
+`zuru run --quiet` / `-q` is the opposite opt-in mode for side-effect-only
+execution: successful runs print nothing, while failures retain `error` and
+terminal `run.end` events. Do not use quiet mode when consuming events or when
+command/script output may be needed for diagnosis.
+
 ## stderr is not part of the JSONL contract
 
 zuru itself writes operational output to stdout. If raw bytes appear on process

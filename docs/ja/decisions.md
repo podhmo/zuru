@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-21: quiet run mode
+
+**決定:** `zuru run --quiet` / `-q` は、観測用 event stream を consume しない実行向けの opt-in suppression mode とする。routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。失敗・usage error・cancellation では `error` event と terminal `run.end` event を残す。`list` / `help` / `version` / `doctor` / `init` には適用しない。
+
+**理由:** JSONL-first output は agent observability の中心要件だが、jq などで event を読む必要がない side-effect-only の実行では、成功時の metadata や routine output 自体が console / agent context を汚染する。一方、失敗時まで完全に無出力にすると、何が失敗したかを exit code だけから復元できない。
+
+**影響:** quiet mode は complete stream invariant の明示的な opt-out であり、debugging、record/replay の検証、machine consumer では default mode を使う。event schema version は変えず、filtering は CLI behavior の追加として扱う。quiet mode で落ちた output は後から再構成できないため、失敗調査が必要な実行では default mode に戻す。
+
+**証拠:** [`TestQuietRunSuppressesSuccessfulOutput`](../../cmd/zuru/main_test.go)、[`TestQuietRunKeepsFailureDiagnostics`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-20: bare binary runtime boundary
 
 **決定:** ビルド済み zuru binary の runtime は `go` command 常駐を前提にしない。`zuru list` / `zuru run` は task API、host-bound stdlib package、local module source、local replace、既存 module cache の source を Go toolchain なしで解釈できることを初期 contract とする。source-only stdlib package は readable な GOROOT、external module source は local source または populated module cache を必要とし、zuru は module download を行わない。bundled GOROOT artifact や完全 self-contained interpreter distribution は初期 scope にしない。upstream 側の問題は [minigo#1578](https://github.com/podhmo/minigo/issues/1578) で追跡する。

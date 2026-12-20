@@ -42,6 +42,16 @@ func Build() error {
 
 The working directory at runtime is the directory containing the Taskfile.
 
+## Quiet execution
+
+For side-effect-only runs where the JSONL event stream is not consumed, use `--quiet` (or `-q`):
+
+```sh
+zuru run --quiet Build
+```
+
+A successful quiet run prints nothing. Failed or cancelled runs still print `error` and terminal `run.end` JSONL events. Use the default mode for debugging or machine consumers because quiet mode discards routine lifecycle and output events.
+
 ## Help and version
 
 ```sh
