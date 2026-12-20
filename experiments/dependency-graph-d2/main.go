@@ -230,6 +230,9 @@ func parseGraph(raw []byte) (*graph, error) {
 		}
 		events = append(events, ev)
 	}
+	if err := validateGraphMetadata(events); err != nil {
+		return nil, err
+	}
 	for _, ev := range events {
 		if ev.Type != "task.start" {
 			continue
@@ -274,6 +277,29 @@ func parseGraph(raw []byte) (*graph, error) {
 		}
 	}
 	return g, nil
+}
+
+func validateGraphMetadata(events []event) error {
+	for _, ev := range events {
+		switch ev.Type {
+		case "dep.edge":
+			if _, ok := ev.Data["args"]; !ok {
+				return fmt.Errorf("dep.edge is missing args; regenerate events with a zuru binary that includes dependency graph correlation metadata")
+			}
+			if key, _ := ev.Data["key"].(string); key == "" {
+				return fmt.Errorf("dep.edge is missing key; regenerate events with a zuru binary that includes dependency graph correlation metadata")
+			}
+		case "task.start":
+			origin, _ := ev.Data["origin"].(string)
+			if origin != "dependency" {
+				continue
+			}
+			if key, _ := ev.Data["key"].(string); key == "" {
+				return fmt.Errorf("dependency task.start is missing key; regenerate events with a zuru binary that includes dependency graph correlation metadata")
+			}
+		}
+	}
+	return nil
 }
 
 func spanNodeKey(ev event) string {
