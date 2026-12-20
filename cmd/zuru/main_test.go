@@ -1790,6 +1790,9 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"GOFLAGS=-tags=task",
 		"go doc github.com/podhmo/zuru/task",
 		"zuru init creates a representative starter Taskfile",
+		"the working directory is the Taskfile directory",
+		"zuru list is static discovery; zuru run is the execution check",
+		"Taskfiles are trusted code",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("help lacks %q:\n%s", want, text)
