@@ -5,6 +5,14 @@ import (
 	"testing"
 )
 
+func TestD2QuoteEscapesVariableReferences(t *testing.T) {
+	got := d2Quote(`Compile("${VERSION}")`)
+	want := `"Compile(\"\${VERSION}\")"`
+	if got != want {
+		t.Fatalf("d2Quote() = %q, want %q", got, want)
+	}
+}
+
 func TestParseGraphRejectsLegacyDependencyEvents(t *testing.T) {
 	raw := []byte(`{"type":"task.start","span_id":"s1","data":{"name":"Default","args":[],"origin":"explicit"}}
 {"type":"dep.edge","parent_span_id":"s1","data":{"parent_task":"Default","dependency_task":"Build","mode":"parallel","key":"k1"}}

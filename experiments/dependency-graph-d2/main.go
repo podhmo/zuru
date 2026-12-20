@@ -436,7 +436,7 @@ func sortedEdges(g *graph) []edge {
 
 func d2Quote(s string) string {
 	b, _ := json.Marshal(s)
-	return string(b)
+	return strings.ReplaceAll(string(b), "${", `\${`)
 }
 
 func findD2(flagValue string) string {

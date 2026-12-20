@@ -21,6 +21,8 @@ zuru の task dependency を、nested dependency、parameterized dependency、de
 
 d2 CLI は単純に `d2 --layout <layout> graph.d2 graph.svg` を呼ぶだけで使え、zuru 側の依存関係や embed 用 library は不要だった。この fixture では `tala` と `elk` は読みやすく、default の `dagre` は serial edge label が重なって見え、shared node への経路も追いにくかった。したがって graph source は d2、layout は少なくともこの形状では `tala` または `elk` を優先するのがよい。
 
+correlation metadata を持たない旧 event stream では、parameterized dependency の edge assignment や nested join を正確に復元できない。converter は推測で繋がず、必要 metadata がない input を error にする。`events.jsonl` は command output を verbatim に含み得るため、出力 copy は owner read/write only (`0600`) とする。
+
 残る制約は、これが静的な complete graph ではなく observed execution graph であることである。conditional dependency は実行された branch だけしか現れず、`task.Output` に依存する branch は dry-run で実実行と変わり得る。failure や cancellation で後続 dependency が始まらなかった場合も、その edge は現れない。
 
 ## 方法
@@ -127,3 +129,4 @@ Taskfile は普通の Go code なので dependency を conditional に張れる�
 - 正式化するか、する場合は external converter のままにするか、`zuru graph` command / JSONL event として提供するかは未決。open question `dependency-graph-product-surface` に記録した。
 - graph source に status color、failure highlight、dedup count、parallel/serial style の視覚差を入れるかは未決。今回は label だけに留めた。
 - output-dependent branch や failure truncation を graph consumer に warning として示す metadata はまだない。
+- correlation metadata 追加前の旧 event stream は変換対象にしない。必要なら別途、精度制限を明示した legacy heuristic mode を検討する。
