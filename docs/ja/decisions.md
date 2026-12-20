@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: deferred observability scope
+
+**決定:** nested zuru event forwarding と lazy load/init attribution は初期 contract に入れない。nested zuru subprocess では child JSONL を parent の command output text から二段階 decode する。lazy load/init では run-level `load.entry` / `load.package` を現行 contract の上限とする。
+
+**理由:** nested forwarding がなくても child observability 情報は失われず、無修正 forwarding は `run_id` / span namespace / failure propagation を曖昧にする。lazy trigger attribution は upstream supportなしには安定しないが、現行の load scope 透明化では初期用途を満たし、実害が具体化していない。
+
+**影響:** nested forwarding が必要になった場合は child event を無修正で混入せず、parent/child `run_id` と parent span を保持する additive envelope/correlation schema とする。lazy load/init の実害が具体化した場合は raw resolver metadata ではなく minigo upstream の logical lifecycle event hook を preferred shape とし、context propagation を trigger attribution の内部前提とする。
+
+**証拠:** [deferred observability scope の決定](../sketch/ja/2026-12-20-deferred-observability-scope.md)
+
 ## 2026-12-20: file handle effect ownership
 
 **決定:** returned file handle coverage の最終 implementation location は zuru facade ではなく minigo upstream の filesystem effect hook / file facade とする。zuru は hook の consumer に留め、complete object facade を duplicate しない。raw file descriptor / `SyscallConn` 経由の mutation は trusted execution 前提の complete capture 対象にしない。
