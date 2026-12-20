@@ -2363,6 +2363,54 @@ func Default() error {
 	}
 }
 
+func TestTruncateAbsolutePathDoesNotCleanSymlinkDotdot(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default passes an absolute path whose .. follows a symlink.
+func Default() error {
+    cwd, err := os.Getwd()
+    if err != nil { return err }
+    return os.Truncate(cwd+"/link/../target", 0)
+}
+`,
+	})
+	if err := os.MkdirAll(filepath.Join(dir, "realdir", "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("realdir", "sub"), filepath.Join(dir, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "realdir", "target"), []byte("truncated"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "target"), []byte("decoy"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "realdir", "target"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(content) != 0 {
+		t.Fatalf("realdir/target content = %q, want empty", content)
+	}
+	content, err = os.ReadFile(filepath.Join(dir, "target"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "decoy" {
+		t.Fatalf("lexically cleaned target content = %q, want decoy", content)
+	}
+}
+
 func TestTruncateTrailingSeparatorDoesNotTruncateRegularFile(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

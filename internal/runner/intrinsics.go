@@ -149,16 +149,8 @@ func (r *Runner) target(args []runtime.Value) (runtime.Value, error) {
 }
 
 func (r *Runner) resolvePath(p string) string {
-	if p == "" {
-		return ""
+	if p == "" || filepath.IsAbs(p) {
+		return p
 	}
-	trailingSeparator := strings.HasSuffix(p, string(filepath.Separator))
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(r.dir, p)
-	}
-	p = filepath.Clean(p)
-	if trailingSeparator && p != string(filepath.Separator) {
-		p += string(filepath.Separator)
-	}
-	return p
+	return r.dir + string(filepath.Separator) + p
 }
