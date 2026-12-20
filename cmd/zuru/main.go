@@ -404,6 +404,7 @@ Effect tracing:
 Command traces:
   recorded stdout, stderr, and exit codes are verbatim and may contain secrets
   stdin and explicit env are stored only as digests; inherited env is not stored
+  stdin digesting is non-consuming and covers unread bytes; non-rewindable streaming stdin is a strict replay error
 
 Composition:
   run subdirectory tasks directly with: zuru run -f subdir/Taskfile.go
