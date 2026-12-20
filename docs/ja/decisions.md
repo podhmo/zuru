@@ -21,11 +21,11 @@
 
 ## 2026-12-20: os effect patch は upstream binding の decorator にする
 
-**決定:** zuru の selected os package-level effect patch は、upstream stdlib implementation を再実装せず、patch 前の builtin を呼ぶ decorator とする。constructor が返す file object も upstream `scriptFile` facade のまま返し、script path spelling、`Name()`、`APIType` / `UnwrapHost` semantics を保持する。例外として `os.Chdir` は zuru が virtual cwd を Taskfile directory に固定する方針と衝突し、parallel execution では process-global cwd race になるため、通常実行・dry-run の両方で unsupported effect error にする。また `os.Truncate` は upstream `stdlib.Int64Of` が host `int` 経由で size を narrow するため、upstream 修正まで size conversion だけ zuru 側で int64 幅に保つ。
+**決定:** zuru の selected os package-level effect patch は、upstream stdlib implementation を再実装せず、patch 前の builtin を呼ぶ decorator とする。constructor が返す file object も upstream `scriptFile` facade のまま返し、script path spelling、`Name()`、`APIType` / `UnwrapHost` semantics を保持する。例外として `os.Chdir` は zuru が virtual cwd を Taskfile directory に固定する方針と衝突し、parallel execution では process-global cwd race になるため、通常実行・dry-run の両方で unsupported effect error にする。`os.Truncate` の size conversion は [minigo#1575](https://github.com/podhmo/minigo/pull/1575) で upstream 修正済みであり、zuru 側の変換例外は持たない。
 
 **理由:** zuru が raw host call を再実装すると、minigo upstream が既に所有する file facade を bypass し、`f.Name()` が script spelling ではなく resolved absolute path になる。同じ再実装は virtual cwd や error path spelling でも upstream semantics とずれる。effect observability の責務は開始/終了 event と dry-run policy に限定できる。
 
-**影響:** zuru は effect event の emission と dry-run interceptionだけを所有し、filesystem behavior の正準実装は minigo upstream に残す。script 内で working directory を変える必要がある場合は `os.Chdir` ではなく `task.RunIn` か明示 path を使う。upstream filesystem effect hook が入ったら decorator の event emission 部分だけを移行対象にする。
+**影響:** zuru は effect event の emission と dry-run interceptionだけを所有し、filesystem behavior と numeric conversion の正準実装は minigo upstream に残す。script 内で working directory を変える必要がある場合は `os.Chdir` ではなく `task.RunIn` か明示 path を使う。upstream filesystem effect hook が入ったら decorator の event emission 部分だけを移行対象にする。
 
 **証拠:** [`TestOpenFileReturnedHandleStillWorksWhenTraced`](../../cmd/zuru/main_test.go)、[`TestOSChdirIsUnsupported`](../../cmd/zuru/main_test.go)、[`TestTruncateLargeSizeKeepsInt64Width`](../../cmd/zuru/main_test.go)
 
