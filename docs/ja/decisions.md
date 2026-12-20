@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: run.end task count fields
+
+**決定:** `run.end` の task 関連 count は `task_started_count` / `task_info_count` に分け、曖昧な `task_count` は emit しない。`task_started_count` は emit された `task.start` lifecycle invocation 数、`task_info_count` は emit された `task.info` discovery event 数とする。
+
+**理由:** invocation 数と discovery 数は別概念であり、単一 field を command ごとの意味にすると consumer が解釈を分ける必要がある。一方、常に invocation 数だけにすると `list` の primary output が終端 summary から読めない。
+
+**影響:** event schema version は 3 とする。consumer は execution invariant を `task_started_count == count(task.start)` で検算し、discovery 数は `task_info_count` から読む。`run` では通常 `task_info_count` が 0、`list` では `task_started_count` が 0 になる。
+
+**証拠:** [run.end task count semantics の比較](../sketch/ja/2026-12-20-run-end-task-count.md)
+
 ## 2026-12-20: design / decisions / open questions / archive の分離
 
 **決定:** `design.md` は現在の要求仕様だけを書く文書とし、永続的な設計判断の理由は `decisions.md` に記録する。`open-questions.md` には未解決の論点だけを残し、解決済み entry は `open-questions-archive.md` に移す。
