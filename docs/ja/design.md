@@ -127,6 +127,8 @@ generic function、method、非 exported function、上記以外の引数、erro
 
 minigo は CLI string を `int` や `bool` に暗黙変換しない。zuru は static signature を読み、positional string の parse または canonical JSON value から host 側で typed value を作って `RunFiles` / `Call` に渡す。foundation では従来通り string params から実装し、typed conversion は同じ contract の拡張として後続で実装する。
 
+`task.start.data.args` は positional/`args`/`params` の入力形式をそのまま写さず、conversion 後の実 invocation value を canonical JSON array で出す。`int`/`bool` は typed JSON value、`[]string` は nested array とし、variadic `...string` は trailing argument 列として展開する。引数なしは `null` ではなく empty array とする。`run.start.requested_tasks` はユーザが指定した invocation form の記録、`task.start.data.args` は実行時の canonical representation という役割分担にする。
+
 ### 6.1 file loading scope
 
 zuru は example の `LoadDirScope` ベースの sibling 自動取り込みをそのまま採用しない。example は directory 内の same-package sibling を build constraint を無視して読むが、実用 repository では `Taskfile.go` を project root に置いたとき unrelated な application source まで読み込み得るためである。
@@ -284,7 +286,7 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 | `effect.start` | filesystem effect 開始または dry-run 予定 | op、path、dry_run |
 | `effect.end` | filesystem effect 終了または dry-run skip | status、duration_ms、error object |
 
-`run.end.task_count` は `run` command では emit された `task.start` lifecycle invocation 数とする。dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`list` command では task を実行しないため、emit された `task.info` 数とする。schema v1 の explicit top-level task 数とは異なるため schema version は 2 である。
+`run.end.task_count` は `run` command では emit された `task.start` lifecycle invocation 数とする。dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`list` command では task を実行しないため、emit された `task.info` 数とする。schema v1 では `task_count` は explicit top-level task 数、`task.start.data.args` は入力形式依存の representation だった。これらの意味変更をまとめて schema version 2 とする。
 
 `effect.*` は default では dry-run と明示的な trace mode でだけ出す。通常実行で数千件の file write を event 化すると signal が埋もれるためである。subprocess は task runner の中心的な effect なので default で `cmd.*` を出す。
 
