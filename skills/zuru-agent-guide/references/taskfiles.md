@@ -161,10 +161,10 @@ task:
 task.Log("artifact", path)
 ```
 
-Use `fmt.Println` only for incidental human-ish output. It becomes run-level
-`script.output`; attribution can be missing in parallel execution. Builtin
-`print`/`println` may bypass zuru's JSONL stream in current builds, so do not
-use them in Taskfiles.
+Use `fmt.Println` only for incidental human-ish output. It becomes
+`script.output`; writes from the script execution surface carry task/span
+attribution, including parallel dependencies. Choose `task.Log` when the
+message itself is semantic structured data, not merely for attribution.
 
 ## Taskfile compile-time role
 

@@ -47,9 +47,7 @@ Useful event types:
 
 zuru itself writes operational output to stdout. If raw bytes appear on process
 stderr, treat them as a boundary violation or third-party/runtime output, not as
-JSONL. Current builds have one known leak: builtin `print`/`println` in a
-Taskfile can bypass zuru and write raw stderr. Do not use builtin print in
-Taskfiles.
+JSONL.
 
 ## Error classification
 
@@ -109,7 +107,7 @@ working directory, environment-relevant behavior, and parallelism.
 | dry-run branch differs from real run | `task.Output` is empty in dry-run | use record/replay for output-dependent branches |
 | dry-run fails at `os.Create` | returned-handle APIs are conservative unsupported | use `os.WriteFile` when possible |
 | `fmt.Println` lacks task attribution | current minigo output boundary limitation | use `task.Log` for semantic facts |
-| raw text appears on stderr | builtin `print`/`println` or external process boundary | remove builtin print; inspect third-party behavior |
+| raw text appears on stderr | external process or host-internal output boundary | inspect third-party/runtime behavior and report a zuru bug if script output bypassed capture |
 | `task_count` looks too small | current field counts explicit top-level tasks, not dependencies | count `task.start` events if needed and treat semantics as unresolved |
 
 ## Known sharp edges as of 2026-12-20
