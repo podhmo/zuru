@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: command replay stdin streaming semantics
+
+**決定:** rewind できない streaming stdin reader は record/replay mode では unsupported strict error とし、command を実行しない。digest 対象は reader の未読 suffix とし、buffered reader は位置を変えず、seekable reader は stream hash して元位置へ rewind する。stdin 値そのものは fixture に保存しない。通常実行の streaming stdin は制限しない。
+
+**理由:** streaming reader を消費せず digest 化できなければ、replay key と実実行入力の両方を保証できない。implicit buffering は backpressure と memory cost を変え、stdin を key から外すと異なる入力へ fixture を誤配する。
+
+**影響:** `bytes.Buffer` / `bytes.Reader` / `strings.Reader` と seekable reader は replayable input として扱う。non-rewindable streaming reader を使う command は通常実行できるが、record/replay では `kind:"replay"` で失敗し partial fixture を残さない。seekable input は全量 memory buffer せず、入力サイズに比例した read cost を1回受け入れる。
+
+**証拠:** [command replay stdin streaming semantics の比較](../sketch/ja/2026-12-20-command-replay-stdin-streaming.md)
+
 ## 2026-12-20: os.Exit propagation semantics
 
 **決定:** Taskfile 内の `os.Exit(code)` が要求した code は zuru process exit status に伝播しない。code 0 を含むすべての `os.Exit` を `kind:"exit"` failure に正規化し、要求 code は error object の `requested_exit_code` に保持する。`run.end.exit_code` は zuru process 自身の broad category に固定し、通常の失敗では 1 とする。
