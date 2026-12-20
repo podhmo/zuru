@@ -1,80 +1,36 @@
 # Commands, filesystem effects, and dry-run
 
-This reference is for Taskfile authors who cross the effect boundary. The main
-design rule is that zuru should observe effects as structured events. Prefer
-APIs that keep subprocesses and filesystem mutations inside that boundary.
+Operational notes for Taskfiles that cross zuru's effect boundary. Exact API
+signatures live in `go doc github.com/podhmo/zuru/task`; this file covers the
+observability consequences.
 
 ## Choose the subprocess API
 
-| Need | Use | Notes |
+| Need | Use | Operational consequence |
 | --- | --- | --- |
-| Run one executable directly | `task.Run(name, args...)` | preferred default |
-| Use shell redirection, pipes, expansion, `&&` | `task.Sh(commandLine)` | powerful but shell quoting needs care |
-| Override working directory | `task.RunIn(dir, name, args...)` | `dir` is resolved relative to the Taskfile directory |
-| Use stdout as a value | `task.Output(name, args...)` | captured stdout is not emitted as external output text |
+| Run one executable directly | `task.Run` | preferred default; easiest to audit |
+| Use shell redirection, pipes, expansion, `&&` | `task.Sh` | powerful, but shell quoting needs care |
+| Override working directory | `task.RunIn` | relative `dir` starts at the Taskfile directory |
+| Use stdout as a value | `task.Output` | stdout is captured for the return value, not streamed as output text |
 
-Prefer `task.Run` over `task.Sh` when no shell feature is required. It avoids
-shell quoting bugs and is easier to audit. zuru starts commands in their own
-process group on Unix so cancellation reaches ordinary shell children and
-grandchildren promptly.
-
-Examples:
-
-```go
-func Build() error {
-    return task.Run("go", "build", "./...")
-}
-
-func Generate() error {
-    // Shell use is justified by redirection/pipeline syntax.
-    return task.Sh("go run ./cmd/gen > generated.txt")
-}
-
-func Version() error {
-    out, err := task.Output("git", "rev-parse", "--short", "HEAD")
-    if err != nil {
-        return err
-    }
-    task.Log("revision", out)
-    return nil
-}
-```
+zuru starts commands in their own process group on Unix so cancellation reaches
+ordinary shell children and grandchildren promptly.
 
 ## Direct `os/exec`
 
-Direct `os/exec` use is observed by zuru for the main task-runner surface. Set
-stdio explicitly when output should stream through the event facade:
-
-```go
-func Direct() error {
-    cmd := exec.Command("echo", "hello")
-    cmd.Stdout = os.Stdout
-    cmd.Stderr = os.Stderr
-    return cmd.Run()
-}
-```
-
-Do not assume every `exec.Cmd` field/method is implemented. The supported
-surface is intentionally narrower than Go's full API; unsupported behavior
-should fail loudly rather than silently fall back. For ordinary Taskfiles,
-`task.Run`/`task.Sh` are simpler and easier to audit.
+Direct `os/exec` use is observed only through zuru's supported host-binding
+surface. Set stdio explicitly when output should stream through the event
+facade. Do not assume every `exec.Cmd` field or method is implemented;
+unsupported behavior should fail loudly rather than silently fall back. For
+ordinary Taskfiles, `task.Run` / `task.Sh` are simpler and easier to audit.
 
 ## Environment and secrets
 
-`task.Env(name)` reads environment input:
-
-```go
-func Deploy() error {
-    env := task.Env("DEPLOY_ENV")
-    task.Log("deploy", env)
-    return nil
-}
-```
-
-Do not put secrets in command arguments or stdout merely because events are
-structured. `cmd.start` records argv/shell lines, and command record fixtures
-store stdout/stderr verbatim. Pass secrets through the environment or files and
-treat traces as sensitive artifacts.
+`task.Env(name)` reads environment input. Do not put secrets in command
+arguments or stdout merely because events are structured: `cmd.start` records
+argv/shell lines, and command record fixtures store stdout/stderr verbatim.
+Pass secrets through the environment or files and treat traces as sensitive
+artifacts.
 
 ## Filesystem effects and `task.Target`
 
@@ -82,24 +38,9 @@ Use normal `os` package filesystem operations when they are the clearest Go
 expression. zuru observes selected package-level mutators in dry-run and in
 `--trace-effects` mode.
 
-`task.Target(target, deps...)` is explicit mtime-based up-to-date detection:
-
-```go
-func Build() error {
-    fresh, err := task.Target("bin/app", "main.go", "go.mod")
-    if err != nil {
-        return err
-    }
-    if fresh {
-        task.Log("build is up to date")
-        return nil
-    }
-    return task.Run("go", "build", "-o", "bin/app", ".")
-}
-```
-
-This is not an automatic output cache. zuru does not hash content or skip a task
-merely because its name was run before.
+`task.Target(target, deps...)` is explicit mtime-based up-to-date detection,
+not an automatic output cache. zuru does not hash content or skip a task merely
+because its name was run before.
 
 ## Dry-run semantics
 
@@ -117,8 +58,7 @@ Interpretation rules:
 - reads, control flow, dependency scheduling, and `task.Target` still execute
 - `task.Output` returns an empty string because the command did not run
 
-The last point is important. This kind of task can take a different branch in
-dry-run:
+The last point can change output-dependent branches:
 
 ```go
 out, _ := task.Output("git", "rev-parse", "HEAD")
@@ -135,24 +75,20 @@ dry-run to invent values.
 
 Package-level calls such as `os.WriteFile` and `os.MkdirAll` are easier for
 zuru to model than APIs returning file handles. In current builds, `os.Create`
-in dry-run is a strict unsupported error because a fake returned handle would be
-unsound.
+in dry-run is a strict unsupported error because a fake returned handle would
+be unsound.
 
 Real runs can trace creation of the file at the package-level call, but writes
 through the returned handle are not individually traced. Do not treat
-`--trace-effects` as a complete filesystem audit.
-
-Use `os.WriteFile` when the whole content is known at once and you want the
-clearest dry-run/effect behavior.
+`--trace-effects` as a complete filesystem audit. Use `os.WriteFile` when the
+whole content is known at once and you want the clearest dry-run/effect
+behavior.
 
 ## Cancellation-sensitive work
 
-Current practical guidance:
-
-1. Prefer direct `task.Run` for long-lived processes when no shell feature is
-   needed.
-2. Make expensive commands idempotent and externally inspectable so an
-   interrupted run can be understood and retried.
+Prefer direct `task.Run` for long-lived processes when no shell feature is
+needed. Make expensive commands idempotent and externally inspectable so an
+interrupted run can be understood and retried.
 
 The desired contract is that SIGINT/SIGTERM closes `cmd.end`, `task.end`, and
 `run.end` with cancellation status promptly. If a real run does not do that,

@@ -5,20 +5,11 @@ description: Use when writing, running, or machine-consuming zuru Taskfiles.
 
 # zuru Agent Guide
 
-Use this after zuru has already been chosen as the task runner. The guide is a
-use-case router and a practical Taskfile playbook, not a design document.
-Query the live binary for command inventory with `zuru help`; query the Go
-package surface with `go doc github.com/podhmo/zuru/task` when the Taskfile is
-inside a module. Do not rely on memorized implementation details.
-
-This guide is transitional infrastructure. The desired end state is smaller:
-people who *use* zuru should only need `zuru -h`, and people who *write*
-Taskfiles should only need
-[pkg.go.dev](https://pkg.go.dev/github.com/podhmo/zuru/task) or `go doc`.
-Until those surfaces are sufficient, keep the missing operational explanations
-here. User-side guidance is primarily in `cli-and-layout` and
-`events-and-troubleshooting`; writer-side API guidance is primarily in
-`taskfiles` and `commands-and-effects`.
+Use this after zuru has already been chosen as the task runner. Query the live
+binary for command inventory with `zuru help`; query the writer API with
+`go doc github.com/podhmo/zuru/task` or pkg.go.dev. This guide is transitional:
+the desired end state is that those two surfaces are sufficient, so keep only
+operational explanations they do not yet carry here.
 
 ## First successful path
 
@@ -32,14 +23,15 @@ zuru doctor
 ```
 
 `zuru init` writes a representative starter `Taskfile.go`. `zuru list`
-discovers tasks without executing package initialization; `zuru run` executes `Default` when no task is
-named. Operational output is JSON Lines on stdout, including help text. Use
-`zuru --help` (or `-h`) for command discovery.
+discovers tasks without executing package initialization; `zuru run` executes
+`Default` when no task is named. Operational output is JSON Lines on stdout,
+including help text.
 
 For editor and type-check support, the Taskfile's module must require
 `github.com/podhmo/zuru`. Runtime execution can work module-less because zuru
-host-binds the `task` package, but gopls/`go doc` cannot resolve imports without
-the module dependency. Run `zuru doctor` before inventing editor configuration.
+host-binds the `task` package, but gopls/`go doc` cannot resolve imports
+without the module dependency. Run `zuru doctor` before inventing editor
+configuration.
 
 ## Choose the use case first
 
