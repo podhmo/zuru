@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: parallel dependency failure semantics
+
+**決定:** `task.Deps` の初期 default は graceful drain とする。開始済み sibling dependency は failure 後も完了まで wait し、成功した sibling lifecycle を閉じる。複数 failure がある場合は completion race ではなく dependency argument 順の先頭 error を返す。fail-fast cancellation は初期 default にしない。
+
+**理由:** dependency failure で run を早期終了すると、orphan subprocess と欠けた `cmd.end` / `task.end` を残し、agent が lifecycle invariant を検算できない。一方、interpreter goroutine を task-local error attribution を保って中断する upstream API がないため、fail-fast は安全な default にできない。
+
+**影響:** sibling dependency が終わるまで run も終了しない。`os.Exit` は process termination request なので、この graceful drain の例外として別に扱う。fail-fast は opt-in policy として subprocess tree cancellation と interpreter interruption の design が揃ってから再検討する。
+
+**証拠:** [parallel dependency failure semantics の比較](../sketch/ja/2026-12-20-dependency-failure-semantics.md)
+
 ## 2026-12-20: run.end task count fields
 
 **決定:** `run.end` の task 関連 count は `task_started_count` / `task_info_count` に分け、曖昧な `task_count` は emit しない。`task_started_count` は emit された `task.start` lifecycle invocation 数、`task_info_count` は emit された `task.info` discovery event 数とする。

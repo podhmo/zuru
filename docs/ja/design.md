@@ -377,8 +377,9 @@ dependency model は example を継続する。
 
 1. top-level tasks は指定順に実行する
 2. 1つ失敗したら後続 top-level task は実行しない
-3. `Deps` 内では既に開始した dependency はすべて完了まで wait し、最初の error を drain 後に caller に返す
-4. cancellation による強制停止は signal handling と `context.Context` で行う
+3. `Deps` 内では既に開始した dependency はすべて完了まで wait し、最初の error を drain 後に caller に返す。成功した sibling は成功として `task.end` / `cmd.end` を閉じ、複数 failure がある場合は completion race ではなく dependency argument 順の先頭 error を返す
+4. sibling dependency が終了しない限り run も終了しない。長時間 task を失敗時に即停止する fail-fast cancellation は初期 default にしない。subprocess tree cancellation は signal handling に使えるが、task-local error attribution を壊さず interpreter goroutine を中断する upstream API が別途必要である
+5. cancellation による強制停止は signal handling と `context.Context` で行う
 
 mage や go-task のような高度な scheduling、retry、conditional execution は初期 scope に入れない。event schema に graph edge を出すので、agent が失敗箇所と並列関係を復元できることを優先する。
 
