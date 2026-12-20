@@ -640,6 +640,71 @@ func Default() { task.Deps(A, B); task.Log("final", n) }
 	}
 }
 
+func TestParallelDependencyFailureWaitsForStartedSiblings(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "errors"
+    "github.com/podhmo/zuru/task"
+)
+
+// Fail fails after Slow has started.
+func Fail() error {
+    _ = task.Sh("sleep 0.05")
+    return errors.New("boom")
+}
+
+// Slow runs a shell child to completion.
+func Slow() { _ = task.Sh("sleep 0.4 & echo $! > slow.pid; printf 'start\\n'; wait") }
+
+// Default runs both dependencies.
+func Default() { task.Deps(Fail, Slow) }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1: %#v", code, events)
+	}
+	var slowTaskEnd *testEvent
+	for i := range events {
+		if events[i].Type == "task.end" && events[i].Task == "Slow" {
+			slowTaskEnd = &events[i]
+		}
+	}
+	if slowTaskEnd == nil || slowTaskEnd.Data["status"] != "ok" {
+		t.Fatalf("Slow task.end missing or not ok: %#v", eventsOfType(events, "task.end"))
+	}
+	cmdEnds := eventsOfType(events, "cmd.end")
+	var slowCmdEnd *testEvent
+	for i := range cmdEnds {
+		if cmdEnds[i].Task == "Slow" {
+			slowCmdEnd = &cmdEnds[i]
+		}
+	}
+	if slowCmdEnd == nil || slowCmdEnd.Data["status"] != "ok" || slowCmdEnd.Data["exit_code"] != float64(0) {
+		t.Fatalf("Slow cmd.end missing or not ok: %#v", cmdEnds)
+	}
+	runEnd := eventsOfType(events, "run.end")
+	if len(runEnd) != 1 || slowTaskEnd.Seq >= runEnd[0].Seq {
+		t.Fatalf("Slow task did not finish before run.end: slow=%#v run=%#v", slowTaskEnd, runEnd)
+	}
+
+	pidBytes, err := os.ReadFile(filepath.Join(dir, "slow.pid"))
+	if err != nil {
+		t.Fatalf("slow.pid was not written: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(pidBytes)))
+	if err != nil {
+		t.Fatalf("slow.pid is not a pid: %q", pidBytes)
+	}
+	if alive, supported := processAlive(pid); supported && alive {
+		t.Fatalf("Slow shell child process %d is still alive", pid)
+	}
+}
+
 func TestSerialDepsRunInOrder(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

@@ -81,11 +81,6 @@ Duplicate dependency invocations are deduplicated. Cycles are errors, but the
 current diagnostic can be verbose; read the innermost `dependency cycle at
 <name>` first.
 
-Current robustness caveat: if one parallel dependency fails, sibling lifecycle
-handling is still a design/implementation sharp edge. For long-running or
-cleanup-sensitive work, prefer serial dependencies until cancellation/failure
-semantics are fixed, or make child commands idempotent and externally visible.
-
 ## Arguments and invocation shape
 
 Declare typed parameters rather than parsing strings inside the task when the

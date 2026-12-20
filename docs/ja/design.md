@@ -372,7 +372,7 @@ dependency model は example を継続する。
 
 1. top-level tasks は指定順に実行する
 2. 1つ失敗したら後続 top-level task は実行しない
-3. `Deps` 内では既に開始した dependency は wait し、error を caller に返す
+3. `Deps` 内では既に開始した dependency はすべて完了まで wait し、最初の error を drain 後に caller に返す
 4. cancellation による強制停止は signal handling と `context.Context` で行う
 
 mage や go-task のような高度な scheduling、retry、conditional execution は初期 scope に入れない。event schema に graph edge を出すので、agent が失敗箇所と並列関係を復元できることを優先する。

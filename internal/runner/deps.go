@@ -23,7 +23,11 @@ type depState struct {
 
 func (st *depState) wait() error {
 	if st.task != nil {
-		return st.task.Wait()
+		err := st.task.Wait()
+		if st.err != nil {
+			return st.err
+		}
+		return err
 	}
 	<-st.done
 	return st.err
@@ -62,7 +66,7 @@ func taskInAncestry(t, cur *runtime.Task) bool {
 	return false
 }
 
-func (r *Runner) claimDep(key string, cur *runtime.Task, label string, spawn func() *runtime.Task) (*depState, bool) {
+func (r *Runner) claimDep(key string, cur *runtime.Task, label string, spawn func(*depState) *runtime.Task) (*depState, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if st, ok := r.depStates[key]; ok {
@@ -70,7 +74,7 @@ func (r *Runner) claimDep(key string, cur *runtime.Task, label string, spawn fun
 	}
 	st := &depState{label: label, key: key, owner: cur, done: make(chan struct{})}
 	if spawn != nil {
-		st.task = spawn()
+		st.task = spawn(st)
 	}
 	r.depStates[key] = st
 	return st, true
@@ -125,16 +129,17 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 		}
 		inv := invocation{spanID: r.emitter.NewSpanID(), task: label, parent: parentSpan}
 		r.emitDepEdge(parentSpan, parentTask, label, key, "parallel")
-		st, mine := r.claimDep(key, cur, label, func() *runtime.Task {
+		st, mine := r.claimDep(key, cur, label, func(st *depState) *runtime.Task {
 			return v.Spawn(&runtime.BuiltinFunc{Name: "dep:" + label, Fn: func(depVM runtime.VMCaller, _ []runtime.Value) (runtime.Value, error) {
 				if t := depVM.Task(); t != nil {
 					r.setTaskInvocation(t, inv)
 				}
-				res, err := r.callDependency(depVM, inv, fn, fargs)
-				if err != nil {
-					return nil, err
-				}
-				return res, nil
+				_, err := r.callDependency(depVM, inv, fn, fargs)
+				// minigo treats an error returned by a spawned builtin as
+				// process-fatal. zuru records dependency failure on depState
+				// instead so sibling lifecycles can drain normally.
+				st.err = err
+				return runtime.NIL, nil
 			}}, nil)
 		})
 		if !mine {
@@ -145,10 +150,16 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 		}
 		states = append(states, st)
 	}
+	var firstErr error
+	var firstLabel string
 	for _, st := range states {
-		if err := r.await(cur, st, "task.Deps"); err != nil {
-			return nil, &dependencyError{label: st.label, err: err}
+		if err := r.await(cur, st, "task.Deps"); err != nil && firstErr == nil {
+			firstErr = err
+			firstLabel = st.label
 		}
+	}
+	if firstErr != nil {
+		return nil, &dependencyError{label: firstLabel, err: firstErr}
 	}
 	return runtime.NIL, nil
 }
