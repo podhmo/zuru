@@ -146,6 +146,16 @@ func Serve() {}
 	if eventsOfType(events, "run.start")[0].Data["cwd"] != dir {
 		t.Fatalf("run.start cwd = %#v, want %s", eventsOfType(events, "run.start")[0].Data["cwd"], dir)
 	}
+	end := eventsOfType(events, "run.end")[0]
+	if end.Data["task_started_count"] != float64(0) {
+		t.Fatalf("list task_started_count = %#v, want 0 because no task invocation starts", end.Data["task_started_count"])
+	}
+	if end.Data["task_info_count"] != float64(2) {
+		t.Fatalf("list task_info_count = %#v, want 2", end.Data["task_info_count"])
+	}
+	if _, ok := end.Data["task_count"]; ok {
+		t.Fatalf("ambiguous task_count should not be emitted: %#v", end.Data)
+	}
 }
 
 func TestRunSharesSessionAcrossTopLevelTasksAndTracesSourceImport(t *testing.T) {
@@ -188,8 +198,8 @@ func Read() { task.Log("n", n); fmt.Println(subpkg.Value()) }
 		t.Fatalf("script.output mismatch: %#v", outputs)
 	}
 	end := eventsOfType(events, "run.end")[0]
-	if end.Data["task_count"] != float64(2) {
-		t.Fatalf("task_count = %#v", end.Data["task_count"])
+	if end.Data["task_started_count"] != float64(2) {
+		t.Fatalf("task_started_count = %#v", end.Data["task_started_count"])
 	}
 }
 
@@ -626,8 +636,8 @@ func Default() { task.Deps(A, B); task.Log("final", n) }
 			t.Fatalf("setup log mismatch: %#v", ev)
 		}
 	}
-	if got := eventsOfType(events, "run.end")[0].Data["task_count"]; got != float64(4) {
-		t.Fatalf("task_count = %#v, want 4", got)
+	if got := eventsOfType(events, "run.end")[0].Data["task_started_count"]; got != float64(4) {
+		t.Fatalf("task_started_count = %#v, want 4", got)
 	}
 	var setupSpan string
 	for _, ev := range starts {

@@ -14,7 +14,7 @@ import (
 	"github.com/podhmo/minigo/runtime"
 )
 
-const SchemaVersion = 2
+const SchemaVersion = 3
 
 type ErrorObject struct {
 	Kind      string `json:"kind"`

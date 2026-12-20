@@ -26,7 +26,9 @@ Useful fields:
 
 `seq` is emission order, not causal order. Use span fields to rebuild parent/child
 relationships. Do not infer attribution when `task` or `span_id` is absent;
-absence means zuru did not know it.
+absence means zuru did not know it. `run.end.task_started_count` counts emitted
+`task.start` invocations, while `run.end.task_info_count` counts emitted
+`task.info` discovery events.
 
 Useful event types:
 
