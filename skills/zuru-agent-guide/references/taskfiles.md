@@ -1,125 +1,64 @@
 # Writing Taskfiles
 
-Operational writer-side notes. API signatures and detailed API semantics live in
-`go doc github.com/podhmo/zuru/task` / pkg.go.dev; do not treat this file as a
-second API reference.
+Operational writer-side notes. API signatures, valid task shape, dependency
+semantics, and the test-layout contract live in
+`go doc github.com/podhmo/zuru/task` / pkg.go.dev. Do not treat this file as a
+second API reference; use it for the mistakes those signatures do not make
+obvious.
 
-## Task shape
+## Task shape and process termination
 
-The `task` package documentation defines the valid task shape. If an exported
-function is missing from `zuru list`, first compare it with that contract.
+If an exported function is missing from `zuru list`, compare it with the task
+shape contract in the `task` package documentation before debugging zuru.
 Remember that methods, generic functions, unsupported parameter types, and
 non-`error` result values are not tasks.
 
-Do not use `os.Exit` in composable tasks. zuru preserves its interpreter-process
+Do not use `os.Exit` in composable tasks. zuru preserves interpreter-process
 termination semantics (defers can be skipped and sibling script goroutines can
 end), but classifies every requested code, including zero, as `kind:"exit"`
 failure and keeps the zuru process exit status normalized to 1. Return `nil` or
-an error instead; inspect `requested_exit_code` when diagnosing a task that
-still calls it.
-
-Use a doc comment whose first line is the operation summary:
-
-```go
-// Build compiles the binary.
-func Build() error { ... }
-```
+an error instead.
 
 The declarations in `github.com/podhmo/zuru/task` are compile-time stubs for
 editors and Go tooling. zuru replaces them with host intrinsics at runtime;
 compiled Taskfiles must not execute them directly.
 
-## Dependency composition
+## Composition boundaries
 
-Use dependencies for work the scheduler should know about. Do not call task
-functions directly when you want dedup, graph events, or parallel execution.
+Use `task.Deps`, `task.SerialDeps`, and `task.F` for work the scheduler should
+know about. Do not call task functions directly when you want deduplication,
+graph events, or parallel execution. Direct calls are still appropriate for
+small helper functions that are not tasks.
 
-```go
-// Default runs the standard pipeline.
-func Default() error {
-    task.Deps(Lint, Build)           // parallel
-    task.SerialDeps(Package, Verify) // ordered
-    return nil
-}
+When a cycle diagnostic is verbose, read the innermost `dependency cycle at
+<name>` first.
 
-// Compile compiles one target.
-func Compile(target string) error {
-    return task.Run("go", "build", "./cmd/"+target)
-}
-
-// All compiles all targets.
-func All() error {
-    task.Deps(
-        task.F(Compile, "api"),
-        task.F(Compile, "worker"),
-    )
-    return nil
-}
-```
-
-Direct calls are still acceptable for small helper functions that are not
-tasks. Dependency deduplication, cycle errors, and failure behavior are part of
-the `Deps` / `SerialDeps` API documentation. When a cycle diagnostic is
-verbose, read the innermost `dependency cycle at <name>` first.
-
-## Arguments and invocation shape
+## Arguments
 
 Declare typed parameters rather than parsing strings inside the task when the
-value is part of the task interface.
+value is part of the task interface. Machine-generated invocations should use
+`--task-json`; named `params` keys are Go parameter names as written in the
+Taskfile. Use JSON when values contain commas, whitespace, empty strings, or
+when type fidelity matters. `[]string` parameters require JSON invocation;
+variadic `...string` accepts trailing positional values.
 
-Machine-generated invocations should use `--task-json`:
+## Imports, helpers, and tests
 
-```sh
-zuru run --task-json '{"name":"Deploy","args":["prod",true,3]}'
-zuru run --task-json '{"name":"Deploy","params":{"env":"prod","dryRun":true,"replicas":3}}'
-```
+Taskfiles are ordinary Go source interpreted by minigo. Helper functions,
+package-level state, and normal Go imports are subject to minigo's host/source
+support boundaries. When helper declarations are split into another file, pass
+every file explicitly with repeated `-f`; files in one invocation must be in
+the same directory and package.
 
-Named `params` keys are Go parameter names as written in the Taskfile. JSON
-`args` are positional. Do not use both in one invocation.
+Use tagged Go tests only for pure helper logic, and zuru record/replay for
+task execution or output-dependent branches. Compiled unit tests must not
+invoke zuru intrinsics. The concrete filenames and commands are in the `task`
+package documentation.
 
-Positional CLI form is acceptable for simple human use:
-
-```sh
-zuru run 'Deploy:prod,true,3'
-```
-
-Use JSON instead when values contain commas, whitespace, empty strings, or when
-type fidelity matters. `[]string` parameters require JSON invocation; variadic
-`...string` accepts trailing positional values.
-
-## Imports and helper functions
-
-Taskfiles are ordinary Go source interpreted by minigo. You can use helper
-functions, package-level state, and normal Go imports subject to minigo's
-host/source support boundaries.
-
-When helper declarations are split into another file, pass every file
-explicitly:
-
-```sh
-zuru run -f Taskfile.go -f task_helpers.go Build
-```
-
-Files in one invocation must be in the same directory and package. `zuru list`
-uses static discovery and does not prove that runtime references resolve.
-
-## Testing Taskfiles
-
-The test layout contract lives in `go doc github.com/podhmo/zuru/task`. Use
-tagged Go tests only for pure helper logic, and zuru record/replay for task
-execution or output-dependent branches. Compiled unit tests must not invoke
-zuru intrinsics.
-
-## Output and logging in Taskfiles
+## Output and logging
 
 Use `task.Log` for semantic progress/facts that an agent should consume as a
-structured message:
-
-```go
-task.Log("artifact", path)
-```
-
-Use `fmt.Println` only for incidental human-ish output. It becomes
-`script.output`; writes from the script execution surface carry task/span
-attribution, including parallel dependencies. Choose `task.Log` when the
-message itself is semantic structured data, not merely for attribution.
+structured message. Use `fmt.Println` only for incidental human-ish output; it
+becomes `script.output`. Writes from the script execution surface carry
+task/span attribution, including parallel dependencies, but attribution is not
+a reason to prefer unstructured output for semantic facts.
