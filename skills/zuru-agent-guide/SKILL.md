@@ -103,9 +103,8 @@ describe the operation, not implementation noise.
 3. **`task` functions are zuru intrinsics.** Their Go declarations are stubs
    for tooling and panic if compiled and executed outside zuru.
 4. **Use `task.Run` when no shell feature is needed.** Use `task.Sh` only for
-   shell syntax. This is especially important for long-running commands because
-   direct child processes currently cancel more reliably than shell pipelines
-   with grandchildren.
+   shell syntax. Direct commands avoid shell quoting bugs and are easier to
+   audit, although zuru cancels ordinary shell process groups promptly.
 5. **Use `task.Log` for semantic machine-readable messages.** Ordinary
    `fmt.Println` and direct stdio writes become run-level `script.output` and
    may lack task attribution during parallel execution.
