@@ -476,6 +476,12 @@ event schema は additive change を許し、既存 field の意味変更や削�
 
 並列 test は行の出現順全体を golden file にしない。`seq`、span、required event、終了 status を assertion し、race に弱い test を避ける。
 
+### 16.1 Taskfile 側テスト layout
+
+Taskfile 側のテストは pure helper unit test と zuru behavior test に分ける。pure helper は `taskfile_test.go` など通常の Go test file に書き、Taskfile と同じ `//go:build task` を付けて `-tags task` で実行する。`github.com/podhmo/zuru/task` の declaration は compile-time stub なので、Go test から `task.Run` / `task.Output` / `task.Deps` などの intrinsic を直接呼んではいけない。intrinsic が必要な logic は pure helper に切り出す。
+
+task execution、dependency composition、command output に依存する分岐は zuru の record/replay でテストする。fixture は秘密情報を含み得るため review したうえで `testdata/zuru/*.trace.jsonl` に置くことを推奨 layout とする。通常の `go test` から zuru binary を起動する wrapper は初期推奨に入れず、CI や開発者が `zuru run --replay-commands` を直接実行する形にする。これにより Go unit test と zuru integration test の責務、実行時間、secret fixture の扱いを分ける。
+
 ## 17. 実装の段階
 
 1. **foundation**: repository scaffold、go.mod、`cmd/zuru`、`internal/events`、最小 runner、`task` stub package。`list` / `run` / structured lifecycle event / logical load trace。
