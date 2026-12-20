@@ -2,7 +2,7 @@
 
 > **Note:** zuru は開発中です。CLI、event schema、Taskfile API はまだ変更される可能性があります。
 
-zuru は Go で書いた Taskfile を実行する、JSONL-first の task runner です。agent が stdout の JSON Lines をそのまま解釈できることを重視しています。
+zuru は minigo を使い、本物の Go コードを Taskfile として直接実行する JSONL-first の task runner です。agent が stdout の JSON Lines をそのまま解釈できることを重視しています。
 
 ## Install
 
