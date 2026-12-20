@@ -31,7 +31,7 @@ func WorkerIn() error {
 
 この consumer-side decode で、recursive zuru subprocess を graph に含められた。converter は direct argv が `zuru run ...` の command を検出し、その `cmd.stdout` を child event stream として再帰的に parse する。child graph は d2 の nested container として描き、parent task から subprocess command node、command node から child explicit task へ boundary edge を張る。今回の experiment では zuru core の追加変更なしで実現できた。
 
-重要な制約は、parent を `--dry-run` で実行すると subprocess 自体が skip され、child graph を観測できないことである。fixture では最初の記録時だけ parent run を実実行し、child invocation に `zuru run --dry-run` を使う。これにより child 内の command/effect は skip しつつ child dependency graph を得られる。graph 変換に使う2回目は command replay なので child zuru process は再実行されない。ただし最初の capture では child zuru process の起動自体が real side effect なので、nested subprocess を含む graph extraction は最初から完全な dry-run ではない。
+重要な制約は、parent を `--dry-run` で実行すると subprocess 自体が skip され、child graph を観測できないことである。この場合でも delegation 自体は把握できるよう、converter は command node を残すが、実際には起動していないため boundary edge は `spawns` ではなく `planned` とする。fixture では最初の記録時だけ parent run を実実行し、child invocation に `zuru run --dry-run` を使う。これにより child 内の command/effect は skip しつつ child dependency graph を得られる。graph 変換に使う2回目は command replay なので child zuru process は再実行されない。ただし最初の capture では child zuru process の起動自体が real side effect なので、nested subprocess を含む graph extraction は最初から完全な dry-run ではない。
 
 ## 方法
 

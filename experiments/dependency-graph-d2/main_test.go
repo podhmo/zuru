@@ -138,3 +138,25 @@ func TestParseGraphKeepsNestedZuruCommandWithoutExplicitTasks(t *testing.T) {
 		t.Fatalf("spawn edges = %d, want 1", spawnEdges)
 	}
 }
+
+func TestParseGraphMarksNestedZuruCommandPlannedInDryRun(t *testing.T) {
+	raw := []byte(`{"type":"task.start","run_id":"parent","span_id":"p1","data":{"name":"Default","args":[],"origin":"explicit"}}
+{"type":"cmd.start","run_id":"parent","span_id":"cmd1","parent_span_id":"p1","data":{"argv":["zuru","run","-f","worker/Taskfile.go","Build"],"dir":".","dry_run":true}}
+`)
+	g, err := parseGraph(raw)
+	if err != nil {
+		t.Fatalf("parseGraph: %v", err)
+	}
+	if len(g.Nodes) != 2 {
+		t.Fatalf("parent nodes = %d, want root task plus planned command node", len(g.Nodes))
+	}
+	for _, e := range g.Edges {
+		if e.Mode == "spawns" {
+			t.Fatalf("dry-run command must not use spawns edge: %#v", e)
+		}
+		if e.Mode == "planned" {
+			return
+		}
+	}
+	t.Fatalf("planned edge not found: %#v", g.Edges)
+}

@@ -362,6 +362,7 @@ type nestedZuruCommand struct {
 	parentSpanID string
 	argv         []string
 	dir          string
+	dryRun       bool
 	stdout       []string
 }
 
@@ -384,6 +385,7 @@ func attachChildRuns(g *graph, events []event, depth int) error {
 			if dir, _ := ev.Data["dir"].(string); dir != "" {
 				commands[ev.SpanID].dir = dir
 			}
+			commands[ev.SpanID].dryRun, _ = ev.Data["dry_run"].(bool)
 			order = append(order, ev.SpanID)
 		case "cmd.stdout":
 			cmd := commands[ev.SpanID]
@@ -401,7 +403,11 @@ func attachChildRuns(g *graph, events []event, depth int) error {
 		ensureNode(g, commandKey, commandLabel, nil).Origin = "subprocess"
 		parent := g.SpanNodes[cmd.parentSpanID]
 		if parent != "" {
-			addEdge(g, parent, commandKey, "spawns")
+			mode := "spawns"
+			if cmd.dryRun {
+				mode = "planned"
+			}
+			addEdge(g, parent, commandKey, mode)
 		}
 		if len(cmd.stdout) == 0 {
 			continue
