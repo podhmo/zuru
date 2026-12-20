@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -569,6 +570,113 @@ func Fail() error { return task.Run("sh", "-c", "exit 7") }
 	errs := eventsOfType(events, "error")
 	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "command" {
 		t.Fatalf("command error kind mismatch: %#v", errs)
+	}
+}
+
+func TestOSExitIsNormalizedTaskFailure(t *testing.T) {
+	for _, wantCode := range []int{0, 7} {
+		t.Run(fmt.Sprint(wantCode), func(t *testing.T) {
+			dir := writeFixture(t, map[string]string{
+				"Taskfile.go": fmt.Sprintf(`//go:build task
+
+package main
+
+import (
+    "fmt"
+    "os"
+)
+
+// Default exits before returning.
+func Default() {
+    fmt.Println("before")
+    defer fmt.Println("defer")
+    os.Exit(%d)
+    fmt.Println("after")
+}
+`, wantCode),
+			})
+			code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+			if code != 1 {
+				t.Fatalf("exit code = %d, want normalized 1", code)
+			}
+			ends := eventsOfType(events, "task.end")
+			if len(ends) != 1 || ends[0].Data["status"] != "error" {
+				t.Fatalf("task.end mismatch: %#v", ends)
+			}
+			errObj := ends[0].Data["error"].(map[string]any)
+			if errObj["kind"] != "exit" || errObj["requested_exit_code"] != float64(wantCode) {
+				t.Fatalf("task error object mismatch: %#v", errObj)
+			}
+			runEnd := eventsOfType(events, "run.end")[0]
+			if runEnd.Data["exit_code"] != float64(1) {
+				t.Fatalf("run.end exit_code = %#v, want normalized 1", runEnd.Data["exit_code"])
+			}
+			var output []string
+			for _, ev := range eventsOfType(events, "script.output") {
+				output = append(output, strings.TrimSpace(ev.Data["text"].(string)))
+			}
+			joined := strings.Join(output, "\n")
+			if !strings.Contains(joined, "before") || strings.Contains(joined, "defer") || strings.Contains(joined, "after") {
+				t.Fatalf("os.Exit process semantics mismatch: output=%q", joined)
+			}
+		})
+	}
+}
+
+func TestOSExitDependencyAttributesCauseAfterDrain(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "fmt"
+    "os"
+    "time"
+
+    "github.com/podhmo/zuru/task"
+)
+
+// SlowDep keeps a subprocess alive.
+func SlowDep() error {
+    err := task.Run("sleep", "0.15")
+    fmt.Println("slow-after-command")
+    return err
+}
+
+// ExitDep exits while the sibling is active.
+func ExitDep() { time.Sleep(50 * time.Millisecond); os.Exit(0) }
+
+// Default runs the slow dependency before the exiting dependency.
+func Default() error { task.Deps(SlowDep, ExitDep); return nil }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("exit code = %d, want normalized 1", code)
+	}
+	endByTask := map[string]testEvent{}
+	for _, ev := range eventsOfType(events, "task.end") {
+		endByTask[ev.Task] = ev
+	}
+	exitErr := endByTask["ExitDep"].Data["error"].(map[string]any)
+	if exitErr["kind"] != "exit" || exitErr["requested_exit_code"] != float64(0) {
+		t.Fatalf("causal dependency error mismatch: %#v", endByTask["ExitDep"])
+	}
+	if slowErr, ok := endByTask["SlowDep"].Data["error"].(map[string]any); !ok || slowErr["kind"] == "exit" {
+		t.Fatalf("sibling should remain a process-exit victim, not the causal exit: %#v", endByTask["SlowDep"])
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 {
+		t.Fatalf("run error count = %d: %#v", len(errs), errs)
+	}
+	runErr := errs[0].Data["error"].(map[string]any)
+	if runErr["kind"] != "dependency" || runErr["requested_exit_code"] != float64(0) || !strings.Contains(runErr["message"].(string), "dep ExitDep") {
+		t.Fatalf("run error mismatch: %#v", runErr)
+	}
+	cmdEnds := eventsOfType(events, "cmd.end")
+	if len(cmdEnds) != 1 || cmdEnds[0].Data["status"] != "ok" {
+		t.Fatalf("sibling command lifecycle mismatch: %#v", cmdEnds)
 	}
 }
 
