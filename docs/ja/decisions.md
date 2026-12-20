@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: Taskfile test layout
+
+**決定:** Taskfile 側テストは pure helper unit test と zuru behavior test に分ける。pure helper は `taskfile_test.go` / `task_helpers_test.go` に `//go:build task` を付けて `go test -tags task ./...` で実行し、`task.*` intrinsic は直接呼ばない。task execution、dependency composition、command output dependent branch は zuru record/replay でテストし、stable fixture は secret review のうえ `testdata/zuru/*.trace.jsonl` に置く。通常の Go test から zuru binary を起動する wrapper は初期推奨にしない。
+
+**理由:** public `task` declarations は compile-time stub であり、compiled Go test から intrinsic を呼ぶと panic する。一方、pure helper まで replay fixture に寄せると feedback が遅い。wrapper test を標準にすると binary build、fixture 更新、secret artifact の責務が `go test` に隠れる。
+
+**影響:** intrinsic を必要とする logic は pure helperに切り出す。Go unit test と zuru integration test の責務、実行時間、secret fixture の扱いを分ける。doctor/help/agent guide はこの分離を案内する。
+
+**証拠:** [Taskfile test layout の比較](../sketch/ja/2026-12-20-taskfile-test-layout.md)
+
 ## 2026-12-20: command replay stdin streaming semantics
 
 **決定:** rewind できない streaming stdin reader は record/replay mode では unsupported strict error とし、command を実行しない。digest 対象は reader の未読 suffix とし、buffered reader は位置を変えず、seekable reader は stream hash して元位置へ rewind する。stdin 値そのものは fixture に保存しない。通常実行の streaming stdin は制限しない。

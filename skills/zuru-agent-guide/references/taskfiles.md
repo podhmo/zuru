@@ -103,6 +103,22 @@ zuru run -f Taskfile.go -f task_helpers.go Build
 Files in one invocation must be in the same directory and package. `zuru list`
 uses static discovery and does not prove that runtime references resolve.
 
+## Testing Taskfiles
+
+Split tests by what they exercise. Pure helper logic can use ordinary Go tests
+in `taskfile_test.go` or `task_helpers_test.go` with the same `//go:build task`
+constraint, then run `go test -tags task ./...`. Do not call `task.Run`,
+`task.Output`, `task.Deps`, or other intrinsics from those tests: the public
+declarations are compile-time stubs and panic outside zuru. Extract pure logic
+into helper functions instead.
+
+Test task execution, dependency composition, and output-dependent branches
+through zuru itself. Record/replay fixtures belong under `testdata/zuru/` when
+they are stable enough to keep, but they contain captured output verbatim;
+review them for secrets before committing. Run `zuru run --replay-commands`
+directly in CI or locally rather than hiding zuru startup inside normal unit
+tests.
+
 ## Output and logging in Taskfiles
 
 Use `task.Log` for semantic progress/facts that an agent should consume as a
