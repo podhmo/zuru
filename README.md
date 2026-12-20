@@ -12,7 +12,7 @@ go install github.com/podhmo/zuru/cmd/zuru@main
 
 ## Runtime and Go toolchain
 
-ビルド済みの zuru binary は Taskfile を内部で interpret するため、`zuru list` / `zuru run` 自体に Go compiler や Go module は不要です。zuru の `task` API と host-bound な標準ライブラリ package は `go` command がない環境でも使えます。一方、source interpretation が必要な標準ライブラリ package は readable な GOROOT、外部 module source は local source または既存の module cache を必要とします。editor、gopls、`go doc`、`go test` などの開発時 tooling には引き続き Go toolchain が必要です。
+A built zuru binary interprets Taskfiles internally, so `zuru list` and `zuru run` do not themselves require a Go compiler or a Go module. The zuru `task` API and host-bound standard-library operations are available without the `go` command. Source-only standard-library packages need a readable GOROOT, and external module source needs local source or an existing module cache. `os` type constructors backed by source-interpreted `io/fs` types, such as `os.PathError` and `os.FileMode`, still need that source; see [minigo#1580](https://github.com/podhmo/minigo/issues/1580). Development tooling such as editors, gopls, `go doc`, and `go test` still requires the Go toolchain.
 
 ## Quick start
 
