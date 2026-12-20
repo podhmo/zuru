@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -1747,6 +1748,120 @@ func Default() error {
 	ends := eventsOfType(events, "cmd.end")
 	if len(ends) == 0 || ends[0].Data["error"].(map[string]any)["kind"] != "replay" {
 		t.Fatalf("changed stdin replay error mismatch: %#v", ends)
+	}
+}
+
+func TestCommandReplayRejectsStreamingStdinBeforeExecution(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "io"
+    "os"
+    "os/exec"
+)
+
+// Default consumes streaming stdin.
+func Default() error {
+    r, w := io.Pipe()
+    go func() {
+        w.Write([]byte("streamin"))
+        w.Close()
+    }()
+    cmd := exec.Command("cat")
+    cmd.Stdin = r
+    cmd.Stdout = os.Stdout
+    err := cmd.Run()
+    r.Close()
+    return err
+}
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("normal streaming execution exit code = %d", code)
+	}
+	stdoutEvents := eventsOfType(events, "cmd.stdout")
+	if len(stdoutEvents) != 1 || stdoutEvents[0].Data["text"] != "streamin" {
+		t.Fatalf("normal streaming stdout mismatch: %#v", stdoutEvents)
+	}
+
+	trace := filepath.Join(dir, "trace.jsonl")
+	code, events = runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--record-commands", trace)
+	if code != 1 {
+		t.Fatalf("streaming record exit code = %d, want 1", code)
+	}
+	ends := eventsOfType(events, "cmd.end")
+	if len(ends) != 1 || ends[0].Data["error"].(map[string]any)["kind"] != "replay" {
+		t.Fatalf("streaming record error mismatch: %#v", ends)
+	}
+	if got := len(eventsOfType(events, "cmd.stdout")); got != 0 {
+		t.Fatalf("streaming command executed before replay-key failure: stdout events=%d", got)
+	}
+	traceBytes, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(traceBytes) != 0 {
+		t.Fatalf("unexecutable streaming command should not be recorded: %q", traceBytes)
+	}
+}
+
+func TestCommandReplayStdinDigestUsesUnreadSeekableSuffix(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"input.txt": "prefix-filein",
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "os"
+    "os/exec"
+)
+
+// Default consumes the unread suffix of a seekable file.
+func Default() error {
+    f, err := os.Open("input.txt")
+    if err != nil { return err }
+    defer f.Close()
+    if _, err := f.Seek(int64(len("prefix-")), 0); err != nil { return err }
+    cmd := exec.Command("cat")
+    cmd.Stdin = f
+    cmd.Stdout = os.Stdout
+    return cmd.Run()
+}
+`,
+	})
+	trace := filepath.Join(dir, "trace.jsonl")
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--record-commands", trace)
+	if code != 0 {
+		t.Fatalf("seekable record exit code = %d", code)
+	}
+	stdoutEvents := eventsOfType(events, "cmd.stdout")
+	if len(stdoutEvents) != 1 || stdoutEvents[0].Data["text"] != "filein" {
+		t.Fatalf("seekable stdin was not rewound to the original offset: %#v", stdoutEvents)
+	}
+	traceBytes, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(traceBytes), &rec); err != nil {
+		t.Fatal(err)
+	}
+	wantDigest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte("filein")))
+	if rec["stdin_digest"] != wantDigest {
+		t.Fatalf("stdin digest = %#v, want %s", rec["stdin_digest"], wantDigest)
+	}
+	code, events = runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--replay-commands", trace)
+	if code != 0 {
+		t.Fatalf("seekable replay exit code = %d", code)
+	}
+	stdoutEvents = eventsOfType(events, "cmd.stdout")
+	if len(stdoutEvents) != 1 || stdoutEvents[0].Data["text"] != "filein" {
+		t.Fatalf("seekable replay stdout mismatch: %#v", stdoutEvents)
 	}
 }
 

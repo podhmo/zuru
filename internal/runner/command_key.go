@@ -45,40 +45,38 @@ func stdinDigest(r io.Reader) (string, error) {
 	if r == nil {
 		return "", nil
 	}
-	readAll := func() ([]byte, error) {
-		switch x := r.(type) {
-		case *bytes.Buffer:
-			return append([]byte(nil), x.Bytes()...), nil
-		case *bytes.Reader:
-			return readSizedReaderAt(x, x.Size(), int64(x.Len()))
-		case *strings.Reader:
-			return readSizedReaderAt(x, x.Size(), int64(x.Len()))
-		}
-		if s, ok := r.(io.Seeker); ok {
-			pos, err := s.Seek(0, io.SeekCurrent)
-			if err != nil {
-				return nil, fmt.Errorf("stdin is not replayable: seek current: %w", err)
-			}
-			data, readErr := io.ReadAll(r)
-			_, seekErr := s.Seek(pos, io.SeekStart)
-			if readErr != nil {
-				return nil, fmt.Errorf("stdin is not replayable: read: %w", readErr)
-			}
-			if seekErr != nil {
-				return nil, fmt.Errorf("stdin is not replayable: rewind: %w", seekErr)
-			}
-			return data, nil
-		}
-		return nil, fmt.Errorf("stdin is not replayable: streaming readers need a seekable or buffered reader")
+	switch x := r.(type) {
+	case *bytes.Buffer:
+		return digestBytes(x.Bytes()), nil
+	case *bytes.Reader:
+		return digestSizedReaderAt(x, x.Size(), int64(x.Len()))
+	case *strings.Reader:
+		return digestSizedReaderAt(x, x.Size(), int64(x.Len()))
 	}
-	data, err := readAll()
-	if err != nil {
-		return "", err
+	if s, ok := r.(io.Seeker); ok {
+		pos, err := s.Seek(0, io.SeekCurrent)
+		if err != nil {
+			return "", fmt.Errorf("stdin is not replayable: seek current: %w", err)
+		}
+		h := sha256.New()
+		_, readErr := io.Copy(h, r)
+		_, seekErr := s.Seek(pos, io.SeekStart)
+		if readErr != nil {
+			return "", fmt.Errorf("stdin is not replayable: read: %w", readErr)
+		}
+		if seekErr != nil {
+			return "", fmt.Errorf("stdin is not replayable: rewind: %w", seekErr)
+		}
+		return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 	}
-	return digestBytes(data), nil
+	return "", fmt.Errorf("stdin is not replayable: streaming readers need a seekable or buffered reader")
 }
 
-func readSizedReaderAt(r io.ReaderAt, size, remaining int64) ([]byte, error) {
+func digestSizedReaderAt(r io.ReaderAt, size, remaining int64) (string, error) {
 	off := size - remaining
-	return io.ReadAll(io.NewSectionReader(r, off, remaining))
+	h := sha256.New()
+	if _, err := io.Copy(h, io.NewSectionReader(r, off, remaining)); err != nil {
+		return "", fmt.Errorf("stdin is not replayable: read: %w", err)
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil)), nil
 }
