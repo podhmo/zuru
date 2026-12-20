@@ -103,6 +103,17 @@ func writeFixture(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+func useQuietLogDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	old := createQuietLog
+	createQuietLog = func() (*os.File, error) {
+		return os.CreateTemp(dir, "zuru-run-*.jsonl")
+	}
+	t.Cleanup(func() { createQuietLog = old })
+	return dir
+}
+
 func runCLI(t *testing.T, args ...string) (int, []testEvent) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -550,6 +561,7 @@ func Default() error {
 }
 
 func TestQuietRunSuppressesSuccessfulOutput(t *testing.T) {
+	logDir := useQuietLogDir(t)
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -576,9 +588,17 @@ func Default() error {
 	if buf.Len() != 0 {
 		t.Fatalf("quiet successful run wrote output: %q", buf.String())
 	}
+	entries, err := os.ReadDir(logDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("quiet successful run left diagnostic logs: %#v", entries)
+	}
 }
 
 func TestQuietRunKeepsFailureDiagnostics(t *testing.T) {
+	useQuietLogDir(t)
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -610,9 +630,26 @@ func Fail() error {
 	if events[1].Data["status"] != "error" || events[1].Data["exit_code"] != float64(1) {
 		t.Fatalf("quiet run.end mismatch: %#v", events[1])
 	}
+	logPath, ok := events[1].Data["diagnostic_log_path"].(string)
+	if !ok || logPath == "" {
+		t.Fatalf("quiet run.end lacks diagnostic_log_path: %#v", events[1].Data)
+	}
+	contents, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("diagnostic log is not readable: %v", err)
+	}
+	logEvents := decodeEvents(t, contents)
+	if len(eventsOfType(logEvents, "run.start")) != 1 || len(eventsOfType(logEvents, "task.start")) != 1 {
+		t.Fatalf("diagnostic log lacks lifecycle events: %#v", logEvents)
+	}
+	outputs := eventsOfType(logEvents, "script.output")
+	if len(outputs) != 1 || outputs[0].Data["text"] != "before-failure\n" {
+		t.Fatalf("diagnostic log lacks suppressed script output: %#v", outputs)
+	}
 }
 
 func TestQuietUsageErrorStaysQuiet(t *testing.T) {
+	useQuietLogDir(t)
 	code, events := runCLI(t, "run", "--quiet", "--unknown")
 	if code != 2 {
 		t.Fatalf("exit code = %d, want 2", code)
@@ -2309,7 +2346,8 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"editor and go doc support need the module dependency; zuru runtime execution does not",
 		"zuru init creates a representative starter Taskfile",
 		"the working directory is the Taskfile directory",
-		"--quiet (-q) suppresses routine events and task/command output",
+		"--quiet (-q) suppresses routine stdout events",
+		"run.end with diagnostic_log_path",
 		"zuru list is static discovery; zuru run is the execution check",
 		"Taskfiles are trusted code",
 		"[]string parameters require --task-json",

@@ -2,6 +2,7 @@
 package events
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -46,6 +47,7 @@ type Emitter struct {
 	span   atomic.Uint64
 	closed bool
 	filter func(typ string, data any) bool
+	mirror io.Writer
 }
 
 func NewEmitter(w io.Writer) *Emitter {
@@ -57,6 +59,13 @@ func (e *Emitter) SetFilter(filter func(typ string, data any) bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.filter = filter
+}
+
+// SetMirror installs a writer that receives every event before filtering.
+func (e *Emitter) SetMirror(w io.Writer) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.mirror = w
 }
 
 func (e *Emitter) RunID() string { return e.runID }
@@ -78,9 +87,6 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 	if e.closed {
 		return
 	}
-	if e.filter != nil && !e.filter(typ, data) {
-		return
-	}
 	ev := Event{
 		V:            SchemaVersion,
 		Seq:          e.seq.Add(1),
@@ -94,7 +100,15 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 	}
 	// The stream contract favors a completed line over failing the task:
 	// JSONL consumers cannot act on an event that never reached stdout.
-	_ = json.NewEncoder(e.w).Encode(ev)
+	var buf bytes.Buffer
+	_ = json.NewEncoder(&buf).Encode(ev)
+	if e.mirror != nil {
+		_, _ = e.mirror.Write(buf.Bytes())
+	}
+	if e.filter != nil && !e.filter(typ, data) {
+		return
+	}
+	_, _ = e.w.Write(buf.Bytes())
 }
 
 func (e *Emitter) Error(kind string, err error) {
