@@ -259,10 +259,10 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 
 | type | 意味 | 主な `data` |
 | --- | --- | --- |
-| `run.start` | run 開始 | zuru/minigo version、argv、cwd、files、requested tasks、dry_run |
+| `run.start` | run 開始 | zuru/minigo version、zuru revision metadata、argv、cwd、files、requested tasks、dry_run |
 | `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts |
 | `help` | help 出力 | command、text |
-| `version` | version 出力 | zuru、minigo、go |
+| `version` | version 出力 | zuru、zuru revision metadata、minigo、go |
 | `error` | task context を持たない error | error object |
 | `task.info` | `list` で発見した task | name、params、doc |
 | `task.start` | task 開始 | name、args、origin (`explicit` / `dependency`) |
@@ -429,6 +429,8 @@ cancellation 時も event stream を閉じる。つまり、中断時には `tas
 ## 15. version と互換性
 
 `run.start` に zuru version、minigo version、Go version を入れる。schema version `v` は event format の versionであり、zuru binary versionとは別に管理する。
+
+zuru version は release stamping を優先し、未 stamping の `dev` binary では Go build info の module version に fallback する。`go install ...@main` のような module install では pseudo-version が取得元 revision に対応する。source checkout から build した binary で module version を持たない場合は、利用可能なら `zuru_revision` / `zuru_revision_time` / `zuru_revision_dirty` を `version` event と `run.start` に additive field として出す。
 
 `github.com/podhmo/zuru/task` は type checking と editor support のための facade である。実行時には zuru binary に内蔵された host intrinsic が使われる。このため Taskfile 側 module が require する zuru versionと、実行した zuru binary versionがずれ得る。初期版では `run.start` に binary versionを出し、`zuru doctor` 相当の診断は後続課題とする。
 

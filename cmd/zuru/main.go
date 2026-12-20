@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -54,7 +55,9 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 	case "help":
 		emitter.Emit("help", map[string]any{"command": firstArg(opts.positionals), "text": helpText()})
 	case "version":
-		emitter.Emit("version", map[string]any{"zuru": version, "minigo": minigoVersion(), "go": runtime.Version()})
+		data := map[string]any{"minigo": minigoVersion(), "go": runtime.Version()}
+		addZuruVersionFields(data)
+		emitter.Emit("version", data)
 	case "doctor":
 		code = runDoctor(ctx, emitter, opts.files[0])
 		if code != 0 {
@@ -241,11 +244,11 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 		"argv":           append([]string(nil), argv...),
 		"cwd":            cwd,
 		"invocation_cwd": invocationCWD,
-		"zuru":           version,
 		"minigo":         minigoVersion(),
 		"go":             runtime.Version(),
 		"dry_run":        dryRun,
 	}
+	addZuruVersionFields(data)
 	if files != nil {
 		data["files"] = files
 	}
@@ -278,6 +281,69 @@ func firstArg(args []string) string {
 		return ""
 	}
 	return args[0]
+}
+
+type zuruProvenance struct {
+	version  string
+	revision string
+	time     string
+	dirty    bool
+}
+
+var (
+	zuruProvenanceOnce sync.Once
+	zuruProvenanceData zuruProvenance
+)
+
+func currentZuruProvenance() zuruProvenance {
+	zuruProvenanceOnce.Do(func() {
+		zuruProvenanceData = readZuruProvenance()
+	})
+	return zuruProvenanceData
+}
+
+func readZuruProvenance() zuruProvenance {
+	p := zuruProvenance{version: version}
+	bi, ok := debug.ReadBuildInfo()
+	if !ok {
+		return p
+	}
+	for _, setting := range bi.Settings {
+		switch setting.Key {
+		case "vcs.revision":
+			p.revision = setting.Value
+		case "vcs.time":
+			p.time = setting.Value
+		case "vcs.modified":
+			p.dirty = setting.Value == "true"
+		}
+	}
+	p.version = resolveZuruVersion(version, bi.Main.Version)
+	return p
+}
+
+func resolveZuruVersion(stamped, moduleVersion string) string {
+	if stamped != "dev" {
+		return stamped
+	}
+	if moduleVersion != "" && moduleVersion != "(devel)" {
+		return moduleVersion
+	}
+	return stamped
+}
+
+func addZuruVersionFields(data map[string]any) {
+	p := currentZuruProvenance()
+	data["zuru"] = p.version
+	if p.revision != "" {
+		data["zuru_revision"] = p.revision
+	}
+	if p.time != "" {
+		data["zuru_revision_time"] = p.time
+	}
+	if p.dirty {
+		data["zuru_revision_dirty"] = true
+	}
 }
 
 func minigoVersion() string {

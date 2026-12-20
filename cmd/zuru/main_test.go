@@ -1599,6 +1599,26 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 	}
 }
 
+func TestResolveZuruVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		stamped       string
+		moduleVersion string
+		want          string
+	}{
+		{name: "stamped release", stamped: "v0.2.0", moduleVersion: "v0.0.0-20261220000000-abcdefabcdef", want: "v0.2.0"},
+		{name: "module install", stamped: "dev", moduleVersion: "v0.0.0-20261220000000-abcdefabcdef", want: "v0.0.0-20261220000000-abcdefabcdef"},
+		{name: "local build", stamped: "dev", moduleVersion: "(devel)", want: "dev"},
+		{name: "no build info", stamped: "dev", moduleVersion: "", want: "dev"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveZuruVersion(tc.stamped, tc.moduleVersion); got != tc.want {
+				t.Fatalf("resolveZuruVersion() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestEffectTraceModeAndDefaultSuppression(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
