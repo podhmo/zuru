@@ -336,7 +336,7 @@ func Default() {
 	}
 }
 
-func TestDependencyScriptOutputHasNoTaskAttribution(t *testing.T) {
+func TestDependencyScriptOutputHasTaskAttribution(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -344,37 +344,62 @@ package main
 
 import (
     "fmt"
+    "os"
 
     "github.com/podhmo/zuru/task"
 )
 
-// A prints ordinary output.
-func A() { fmt.Println("dep-a") }
+// A prints ordinary output through the task-aware surfaces.
+func A() {
+    fmt.Println("dep-a")
+    os.Stdout.WriteString("dep-a-file\n")
+    os.Stderr.WriteString("dep-a-err\n")
+    print("dep-a-builtin\n")
+    done := make(chan bool)
+    go func() {
+        fmt.Println("dep-a-child")
+        done <- true
+    }()
+    <-done
+}
 
 // B prints ordinary output.
 func B() { fmt.Println("dep-b") }
 
 // Default runs dependencies in parallel.
-func Default() { task.Deps(A, B); task.Log("done") }
+func Default() { task.Deps(A, B); fmt.Println("root"); task.Log("done") }
 `,
 	})
 	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
 	if code != 0 {
 		t.Fatalf("exit code = %d: %#v", code, events)
 	}
+	wantTasks := map[string]string{
+		"dep-a\n":         "A",
+		"dep-a-file\n":    "A",
+		"dep-a-err\n":     "A",
+		"dep-a-builtin\n": "A",
+		"dep-a-child\n":   "A",
+		"dep-b\n":         "B",
+		"root\n":          "Default",
+	}
 	seen := map[string]bool{}
 	for _, ev := range eventsOfType(events, "script.output") {
 		text, _ := ev.Data["text"].(string)
-		if text != "dep-a\n" && text != "dep-b\n" {
+		wantTask, ok := wantTasks[text]
+		if !ok {
 			continue
 		}
 		seen[text] = true
-		if ev.Task != "" || ev.SpanID != "" {
-			t.Fatalf("ordinary script output unexpectedly has attribution: %#v", ev)
+		if ev.Task != wantTask || ev.SpanID == "" {
+			t.Fatalf("ordinary script output attribution mismatch for %q: %#v", text, ev)
+		}
+		if wantTask != "Default" && ev.ParentSpanID == "" {
+			t.Fatalf("dependency script output has no parent span: %#v", ev)
 		}
 	}
-	if len(seen) != 2 {
-		t.Fatalf("dependency output events = %#v", seen)
+	if len(seen) != len(wantTasks) {
+		t.Fatalf("dependency output events = %#v, want %#v", seen, wantTasks)
 	}
 	logs := eventsOfType(events, "log")
 	if len(logs) != 1 || logs[0].Task != "Default" || logs[0].SpanID == "" {

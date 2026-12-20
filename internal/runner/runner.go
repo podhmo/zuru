@@ -86,7 +86,7 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 	scriptOutput := events.Writer{Emitter: emitter, Stream: "stdout"}
 	baseEngine := minigo.NewEngine(dir,
 		minigo.WithWorkingDir(dir),
-		minigo.WithOutput(scriptOutput),
+		minigo.WithOutput(&scriptOutput),
 	)
 	bound := map[string]bool{}
 	for _, path := range baseEngine.BoundPackages() {
@@ -110,9 +110,10 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 		waits:           map[*runtime.Task]*depState{},
 		invocations:     map[*runtime.Task]invocation{},
 	}
+	scriptOutput.TaskContext = r.outputContext
 	r.engine = baseEngine.WithResolver(tracer)
-	r.stdoutFacade = newOutputFacade(os.Stdout, emitter, "stdout")
-	r.stderrFacade = newOutputFacade(os.Stderr, emitter, "stderr")
+	r.stdoutFacade = newOutputFacade(os.Stdout, emitter, "stdout", r.outputContext)
+	r.stderrFacade = newOutputFacade(os.Stderr, emitter, "stderr", r.outputContext)
 	var recorder *commandRecorder
 	var replayer *commandReplayer
 	if cfg.RecordCommands != "" && cfg.ReplayCommands != "" {
@@ -355,6 +356,19 @@ func (r *Runner) withInvocation(v runtime.VMCaller, in invocation, fn func() (ru
 	r.mu.Unlock()
 	defer r.setCurrent(prev)
 	return fn()
+}
+
+func (r *Runner) outputContext(t *runtime.Task) (spanID, parentSpanID, taskName string) {
+	r.mu.Lock()
+	in := r.current
+	for cur := t; cur != nil; cur = cur.Parent {
+		if depIn, ok := r.invocations[cur]; ok {
+			in = depIn
+			break
+		}
+	}
+	r.mu.Unlock()
+	return in.spanID, in.parent, in.task
 }
 
 func (r *Runner) currentInvocation(v runtime.VMCaller) (spanID, taskName string) {

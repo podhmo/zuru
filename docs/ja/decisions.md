@@ -33,6 +33,16 @@
 
 **証拠:** [minigo observability issue triage の再確認](../sketch/ja/2026-12-20-minigo-observability-issue-triage.md)
 
+## 2026-12-20: ordinary script output attribution
+
+**決定:** caller-aware な ordinary script output は run-level ではなく、emitting task/span に attribution する。minigo `WithOutput` writer の optional interface `TaskOutputWriter` を使い、zuru は `runtime.Task` を dependency invocation map に対応付ける。これは 2026-12-19 の interim run-level contract を supersede する。
+
+**理由:** parallel execution の byte stream から emitting task を embedder-side で復元できない一方、upstream が caller task を output writer に渡せば `fmt.Print*`、builtin `print` / `println`、direct stdio write を既存 schema から additive に attribution できる。zuru の task 概念を upstream type に直接入れず、correlation は zuru 側の mapping に留められる。
+
+**影響:** script execution surface の output には `task` / `span_id` を付ける。host internal write や subprocess output のように caller context を失う byte stream は引き続き run-level とし、推測で attribution しない。`task.Log` は structured log message の contract として残る。
+
+**証拠:** [minigo#1568](https://github.com/podhmo/minigo/issues/1568)、[`TestDependencyScriptOutputHasTaskAttribution`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-19: output attribution の interim contract
 
 **決定:** ordinary `fmt.Println` / direct stdio write は run-level `script.output` とし、`task` / `span_id` を推測で付けない。attribution が必要な structured log は `task.Log` を使う。
