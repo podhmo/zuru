@@ -97,7 +97,7 @@ func run() error {
 		return err
 	}
 	eventsFile := filepath.Join(outDir, "events.jsonl")
-	if err := os.WriteFile(eventsFile, raw, 0644); err != nil {
+	if err := os.WriteFile(eventsFile, raw, 0600); err != nil {
 		return err
 	}
 
