@@ -2271,13 +2271,17 @@ func TestOpenFileReturnedHandleStillWorksWhenTraced(t *testing.T) {
 
 package main
 
-import "os"
+import (
+    "fmt"
+    "os"
+)
 
 // Default writes through a returned handle.
 func Default() error {
     f, err := os.OpenFile("handle.txt", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
     if err != nil { return err }
     defer f.Close()
+    fmt.Println(f.Name())
     _, err = f.WriteString("x")
     return err
 }
@@ -2294,6 +2298,56 @@ func Default() error {
 	ends := eventsOfType(events, "effect.end")
 	if len(ends) != 1 || ends[0].Data["status"] != "ok" {
 		t.Fatalf("openfile effect mismatch: %#v", ends)
+	}
+	outputs := eventsOfType(events, "script.output")
+	if len(outputs) != 1 || outputs[0].Data["text"] != "handle.txt\n" {
+		t.Fatalf("file name output mismatch: %#v", outputs)
+	}
+}
+
+func TestOSEffectsUseVirtualWorkingDirectory(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "fmt"
+    "os"
+)
+
+// Default uses the script working directory.
+func Default() error {
+    if err := os.Mkdir("nested", 0755); err != nil { return err }
+    if err := os.Chdir("nested"); err != nil { return err }
+    f, err := os.Create("inside.txt")
+    if err != nil { return err }
+    defer f.Close()
+    fmt.Println(f.Name())
+    if err := os.WriteFile("direct.txt", []byte("direct"), 0644); err != nil { return err }
+    return nil
+}
+`,
+	})
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "--trace-effects", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	if got, err := os.Getwd(); err != nil || got != cwd {
+		t.Fatalf("host cwd changed: got=%q err=%v want=%q", got, err, cwd)
+	}
+	for _, rel := range []string{"nested/inside.txt", "nested/direct.txt"} {
+		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
+			t.Fatalf("%s missing: %v", rel, err)
+		}
+	}
+	outputs := eventsOfType(events, "script.output")
+	if len(outputs) != 1 || outputs[0].Data["text"] != "inside.txt\n" {
+		t.Fatalf("created file name output mismatch: %#v", outputs)
 	}
 }
 

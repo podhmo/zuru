@@ -2,8 +2,6 @@ package runner
 
 import (
 	"fmt"
-	"io/fs"
-	"os"
 	"time"
 
 	"github.com/podhmo/minigo/runtime"
@@ -81,7 +79,9 @@ func (r *Runner) installEffectBoundary() error {
 		return &runtime.GoValue{V: cmd}, nil
 	}})
 
-	r.installOSMutators(ospkg)
+	if err := r.installOSMutators(ospkg); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -145,17 +145,6 @@ func wrapEffectError(op string, err error) error {
 	return &effectError{op: op, err: err}
 }
 
-func (r *Runner) performEffect(v runtime.VMCaller, op, target string, fn func() error) error {
-	obs := r.beginEffect(v, op, target, false)
-	err := fn()
-	status := "ok"
-	if err != nil {
-		status = "error"
-	}
-	obs.finish(r, status, err)
-	return wrapEffectError(op, err)
-}
-
 func (r *Runner) skipEffect(v runtime.VMCaller, op, target string) {
 	obs := r.beginEffect(v, op, target, true)
 	obs.finish(r, "skipped", nil)
@@ -172,26 +161,70 @@ func tupleWithError(value runtime.Value, err error) runtime.Value {
 	return &runtime.Tuple{Elems: []runtime.Value{value, errValue(err)}}
 }
 
-func goValueOrNil(v any) runtime.Value {
-	if v == nil {
-		return runtime.NIL
+func packageBuiltin(ospkg *runtime.Package, name string) (*runtime.BuiltinFunc, error) {
+	value, ok := ospkg.Globals.Get(name)
+	if !ok {
+		return nil, fmt.Errorf("minigo host package os does not expose %s", name)
 	}
-	return &runtime.GoValue{V: v}
+	fn, ok := value.(*runtime.BuiltinFunc)
+	if !ok {
+		return nil, fmt.Errorf("minigo host os.%s has unexpected type %T", name, value)
+	}
+	return fn, nil
 }
 
-func modeArg(label string, args []runtime.Value, i int) (fs.FileMode, error) {
-	n, err := runtimeInt(args[i])
+func wrapResultError(result runtime.Value, err error) runtime.Value {
+	if tuple, ok := result.(*runtime.Tuple); ok && len(tuple.Elems) > 0 {
+		elems := append([]runtime.Value(nil), tuple.Elems...)
+		elems[len(elems)-1] = errValue(err)
+		return &runtime.Tuple{Elems: elems}
+	}
+	return errValue(err)
+}
+
+func (r *Runner) performBuiltinEffect(v runtime.VMCaller, op, target string, fn *runtime.BuiltinFunc, args []runtime.Value) (runtime.Value, error) {
+	obs := r.beginEffect(v, op, target, false)
+	result, callErr := fn.Fn(v, args)
+	err := callErr
+	if err == nil {
+		err = resultErr(result)
+	}
+	status := "ok"
 	if err != nil {
-		return 0, argErr("%s arg %d must be a FileMode-compatible int", label, i+1)
+		status = "error"
 	}
-	return fs.FileMode(n), nil
+	obs.finish(r, status, err)
+	if callErr != nil {
+		return nil, wrapEffectError(op, callErr)
+	}
+	if err != nil {
+		result = wrapResultError(result, wrapEffectError(op, err))
+	}
+	return result, nil
 }
 
-func (r *Runner) installOSMutators(ospkg *runtime.Package) {
+func (r *Runner) installOSMutators(ospkg *runtime.Package) error {
+	names := []string{
+		"Chmod", "Link", "Mkdir", "MkdirAll", "Remove", "RemoveAll", "Rename", "Symlink", "Truncate", "WriteFile",
+		"Create", "CreateTemp", "MkdirTemp", "OpenFile",
+		"Chdir", "Clearenv", "Setenv", "Unsetenv",
+	}
+	originals := map[string]*runtime.BuiltinFunc{}
+	for _, name := range names {
+		fn, err := packageBuiltin(ospkg, name)
+		if err != nil {
+			return err
+		}
+		originals[name] = fn
+	}
+
 	set := func(name string, fn func(runtime.VMCaller, []runtime.Value) (runtime.Value, error)) {
 		ospkg.Globals.Set(name, &runtime.BuiltinFunc{Name: "os." + name, Fn: fn})
 	}
-	errorOnly := func(name, op string, arity int, target func([]runtime.Value) (string, error), call func([]runtime.Value) error) {
+	pathArg := func(label string) func([]runtime.Value) (string, error) {
+		return func(args []runtime.Value) (string, error) { return strArg(label, args, 0) }
+	}
+	effect := func(name, op string, arity int, target func([]runtime.Value) (string, error)) {
 		set(name, func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
 			if len(args) != arity {
 				return nil, argErr("os.%s needs %d args, got %d", name, arity, len(args))
@@ -204,264 +237,70 @@ func (r *Runner) installOSMutators(ospkg *runtime.Package) {
 				r.skipEffect(v, op, t)
 				return runtime.NIL, nil
 			}
-			return errValue(r.performEffect(v, op, t, func() error { return call(args) })), nil
+			return r.performBuiltinEffect(v, op, t, originals[name], args)
 		})
 	}
-	pathArg := func(label string) func([]runtime.Value) (string, error) {
-		return func(args []runtime.Value) (string, error) { return strArg(label, args, 0) }
+	returningValue := func(name, op string, arity int, target func([]runtime.Value) (string, error)) {
+		set(name, func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
+			if len(args) != arity {
+				return nil, argErr("os.%s needs %d args, got %d", name, arity, len(args))
+			}
+			t, err := target(args)
+			if err != nil {
+				return nil, err
+			}
+			if r.dryRun {
+				err := r.unsupportedDryRunEffect(v, op, t, "os."+name)
+				return tupleWithError(runtime.NIL, err), nil
+			}
+			return r.performBuiltinEffect(v, op, t, originals[name], args)
+		})
+	}
+	twoPathTarget := func(label string) func([]runtime.Value) (string, error) {
+		return func(args []runtime.Value) (string, error) {
+			oldp, err := strArg(label, args, 0)
+			if err != nil {
+				return "", err
+			}
+			newp, err := strArg(label, args, 1)
+			return oldp + " -> " + newp, err
+		}
+	}
+	tempTarget := func(label string) func([]runtime.Value) (string, error) {
+		return func(args []runtime.Value) (string, error) {
+			dir, err := strArg(label, args, 0)
+			if err != nil {
+				return "", err
+			}
+			pattern, err := strArg(label, args, 1)
+			if err != nil {
+				return "", err
+			}
+			return filepathJoinTarget(dir, pattern), nil
+		}
 	}
 
-	errorOnly("Chmod", "chmod", 2, pathArg("os.Chmod"), func(args []runtime.Value) error {
-		path, _ := strArg("os.Chmod", args, 0)
-		mode, err := modeArg("os.Chmod", args, 1)
-		if err != nil {
-			return err
-		}
-		return os.Chmod(r.resolvePath(path), mode)
-	})
-	errorOnly("Link", "link", 2, func(args []runtime.Value) (string, error) {
-		oldp, err := strArg("os.Link", args, 0)
-		if err != nil {
-			return "", err
-		}
-		newp, err := strArg("os.Link", args, 1)
-		return oldp + " -> " + newp, err
-	}, func(args []runtime.Value) error {
-		oldp, _ := strArg("os.Link", args, 0)
-		newp, _ := strArg("os.Link", args, 1)
-		return os.Link(r.resolvePath(oldp), r.resolvePath(newp))
-	})
-	errorOnly("Mkdir", "mkdir", 2, pathArg("os.Mkdir"), func(args []runtime.Value) error {
-		path, _ := strArg("os.Mkdir", args, 0)
-		mode, err := modeArg("os.Mkdir", args, 1)
-		if err != nil {
-			return err
-		}
-		return os.Mkdir(r.resolvePath(path), mode)
-	})
-	errorOnly("MkdirAll", "mkdirall", 2, pathArg("os.MkdirAll"), func(args []runtime.Value) error {
-		path, _ := strArg("os.MkdirAll", args, 0)
-		mode, err := modeArg("os.MkdirAll", args, 1)
-		if err != nil {
-			return err
-		}
-		return os.MkdirAll(r.resolvePath(path), mode)
-	})
-	errorOnly("Remove", "remove", 1, pathArg("os.Remove"), func(args []runtime.Value) error {
-		path, _ := strArg("os.Remove", args, 0)
-		return os.Remove(r.resolvePath(path))
-	})
-	errorOnly("RemoveAll", "removeall", 1, pathArg("os.RemoveAll"), func(args []runtime.Value) error {
-		path, _ := strArg("os.RemoveAll", args, 0)
-		return os.RemoveAll(r.resolvePath(path))
-	})
-	errorOnly("Rename", "rename", 2, func(args []runtime.Value) (string, error) {
-		oldp, err := strArg("os.Rename", args, 0)
-		if err != nil {
-			return "", err
-		}
-		newp, err := strArg("os.Rename", args, 1)
-		return oldp + " -> " + newp, err
-	}, func(args []runtime.Value) error {
-		oldp, _ := strArg("os.Rename", args, 0)
-		newp, _ := strArg("os.Rename", args, 1)
-		return os.Rename(r.resolvePath(oldp), r.resolvePath(newp))
-	})
-	errorOnly("Symlink", "symlink", 2, func(args []runtime.Value) (string, error) {
-		oldp, err := strArg("os.Symlink", args, 0)
-		if err != nil {
-			return "", err
-		}
-		newp, err := strArg("os.Symlink", args, 1)
-		return oldp + " -> " + newp, err
-	}, func(args []runtime.Value) error {
-		oldp, _ := strArg("os.Symlink", args, 0)
-		newp, _ := strArg("os.Symlink", args, 1)
-		return os.Symlink(oldp, r.resolvePath(newp))
-	})
-	errorOnly("Truncate", "truncate", 2, pathArg("os.Truncate"), func(args []runtime.Value) error {
-		path, _ := strArg("os.Truncate", args, 0)
-		size, err := runtimeInt(args[1])
-		if err != nil {
-			return err
-		}
-		return os.Truncate(r.resolvePath(path), size)
-	})
-	errorOnly("WriteFile", "writefile", 3, pathArg("os.WriteFile"), func(args []runtime.Value) error {
-		path, _ := strArg("os.WriteFile", args, 0)
-		data, err := runtimeBytes(args[1])
-		if err != nil {
-			return err
-		}
-		mode, err := modeArg("os.WriteFile", args, 2)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(r.resolvePath(path), data, mode)
-	})
+	effect("Chmod", "chmod", 2, pathArg("os.Chmod"))
+	effect("Link", "link", 2, twoPathTarget("os.Link"))
+	effect("Mkdir", "mkdir", 2, pathArg("os.Mkdir"))
+	effect("MkdirAll", "mkdirall", 2, pathArg("os.MkdirAll"))
+	effect("Remove", "remove", 1, pathArg("os.Remove"))
+	effect("RemoveAll", "removeall", 1, pathArg("os.RemoveAll"))
+	effect("Rename", "rename", 2, twoPathTarget("os.Rename"))
+	effect("Symlink", "symlink", 2, twoPathTarget("os.Symlink"))
+	effect("Truncate", "truncate", 2, pathArg("os.Truncate"))
+	effect("WriteFile", "writefile", 3, pathArg("os.WriteFile"))
 
-	set("Create", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
-		if len(args) != 1 {
-			return nil, argErr("os.Create needs 1 arg, got %d", len(args))
-		}
-		path, err := strArg("os.Create", args, 0)
-		if err != nil {
-			return nil, err
-		}
-		if r.dryRun {
-			err := r.unsupportedDryRunEffect(v, "create", path, "os.Create")
-			return tupleWithError(runtime.NIL, err), nil
-		}
-		var f *os.File
-		err = r.performEffect(v, "create", path, func() error {
-			var err error
-			f, err = os.Create(r.resolvePath(path))
-			return err
-		})
-		return tupleWithError(goValueOrNil(f), err), nil
-	})
-	set("CreateTemp", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
-		if len(args) != 2 {
-			return nil, argErr("os.CreateTemp needs 2 args, got %d", len(args))
-		}
-		dir, err := strArg("os.CreateTemp", args, 0)
-		if err != nil {
-			return nil, err
-		}
-		pattern, err := strArg("os.CreateTemp", args, 1)
-		if err != nil {
-			return nil, err
-		}
-		target := filepathJoinTarget(dir, pattern)
-		if r.dryRun {
-			err := r.unsupportedDryRunEffect(v, "createtemp", target, "os.CreateTemp")
-			return tupleWithError(runtime.NIL, err), nil
-		}
-		var f *os.File
-		err = r.performEffect(v, "createtemp", target, func() error {
-			var err error
-			f, err = os.CreateTemp(resolveOptionalDir(r, dir), pattern)
-			return err
-		})
-		return tupleWithError(goValueOrNil(f), err), nil
-	})
-	set("MkdirTemp", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
-		if len(args) != 2 {
-			return nil, argErr("os.MkdirTemp needs 2 args, got %d", len(args))
-		}
-		dir, err := strArg("os.MkdirTemp", args, 0)
-		if err != nil {
-			return nil, err
-		}
-		pattern, err := strArg("os.MkdirTemp", args, 1)
-		if err != nil {
-			return nil, err
-		}
-		target := filepathJoinTarget(dir, pattern)
-		if r.dryRun {
-			err := r.unsupportedDryRunEffect(v, "mkdirtemp", target, "os.MkdirTemp")
-			return tupleWithError(runtime.NIL, err), nil
-		}
-		var path string
-		err = r.performEffect(v, "mkdirtemp", target, func() error {
-			var err error
-			path, err = os.MkdirTemp(resolveOptionalDir(r, dir), pattern)
-			return err
-		})
-		return tupleWithError(path, err), nil
-	})
-	set("OpenFile", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
-		if len(args) != 3 {
-			return nil, argErr("os.OpenFile needs 3 args, got %d", len(args))
-		}
-		path, err := strArg("os.OpenFile", args, 0)
-		if err != nil {
-			return nil, err
-		}
-		if r.dryRun {
-			err := r.unsupportedDryRunEffect(v, "openfile", path, "os.OpenFile")
-			return tupleWithError(runtime.NIL, err), nil
-		}
-		flag, convErr := runtimeInt(args[1])
-		if convErr != nil {
-			return nil, argErr("os.OpenFile arg 2 must be an int flag")
-		}
-		mode, convErr := modeArg("os.OpenFile", args, 2)
-		if convErr != nil {
-			return nil, convErr
-		}
-		var f *os.File
-		err = r.performEffect(v, "openfile", path, func() error {
-			var err error
-			f, err = os.OpenFile(r.resolvePath(path), int(flag), mode)
-			return err
-		})
-		return tupleWithError(goValueOrNil(f), err), nil
-	})
+	returningValue("Create", "create", 1, pathArg("os.Create"))
+	returningValue("CreateTemp", "createtemp", 2, tempTarget("os.CreateTemp"))
+	returningValue("MkdirTemp", "mkdirtemp", 2, tempTarget("os.MkdirTemp"))
+	returningValue("OpenFile", "openfile", 3, pathArg("os.OpenFile"))
 
-	set("Chdir", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
-		if len(args) != 1 {
-			return nil, argErr("os.Chdir needs 1 arg, got %d", len(args))
-		}
-		path, err := strArg("os.Chdir", args, 0)
-		if err != nil {
-			return nil, err
-		}
-		if r.dryRun {
-			r.skipEffect(v, "chdir", path)
-			return runtime.NIL, nil
-		}
-		return errValue(r.performEffect(v, "chdir", path, func() error { return os.Chdir(r.resolvePath(path)) })), nil
-	})
-	set("Clearenv", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
-		if len(args) != 0 {
-			return nil, argErr("os.Clearenv needs 0 args, got %d", len(args))
-		}
-		if r.dryRun {
-			r.skipEffect(v, "clearenv", "")
-			return runtime.NIL, nil
-		}
-		return errValue(r.performEffect(v, "clearenv", "", func() error { os.Clearenv(); return nil })), nil
-	})
-	set("Setenv", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
-		if len(args) != 2 {
-			return nil, argErr("os.Setenv needs 2 args, got %d", len(args))
-		}
-		key, err := strArg("os.Setenv", args, 0)
-		if err != nil {
-			return nil, err
-		}
-		value, err := strArg("os.Setenv", args, 1)
-		if err != nil {
-			return nil, err
-		}
-		if r.dryRun {
-			r.skipEffect(v, "setenv", key)
-			return runtime.NIL, nil
-		}
-		return errValue(r.performEffect(v, "setenv", key, func() error { return os.Setenv(key, value) })), nil
-	})
-	set("Unsetenv", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
-		if len(args) != 1 {
-			return nil, argErr("os.Unsetenv needs 1 arg, got %d", len(args))
-		}
-		key, err := strArg("os.Unsetenv", args, 0)
-		if err != nil {
-			return nil, err
-		}
-		if r.dryRun {
-			r.skipEffect(v, "unsetenv", key)
-			return runtime.NIL, nil
-		}
-		return errValue(r.performEffect(v, "unsetenv", key, func() error { return os.Unsetenv(key) })), nil
-	})
-}
-
-func resolveOptionalDir(r *Runner, dir string) string {
-	if dir == "" {
-		return ""
-	}
-	return r.resolvePath(dir)
+	effect("Chdir", "chdir", 1, pathArg("os.Chdir"))
+	effect("Clearenv", "clearenv", 0, func([]runtime.Value) (string, error) { return "", nil })
+	effect("Setenv", "setenv", 2, pathArg("os.Setenv"))
+	effect("Unsetenv", "unsetenv", 1, pathArg("os.Unsetenv"))
+	return nil
 }
 
 func filepathJoinTarget(dir, pattern string) string {
