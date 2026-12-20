@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: file handle effect ownership
+
+**決定:** returned file handle coverage の最終 implementation location は zuru facade ではなく minigo upstream の filesystem effect hook / file facade とする。zuru は hook の consumer に留め、complete object facade を duplicate しない。raw file descriptor / `SyscallConn` 経由の mutation は trusted execution 前提の complete capture 対象にしない。
+
+**理由:** minigo は `*os.File` object facade の method surface、path spelling、`APIType` / `UnwrapHost` を既に所有している。zuru が package-level constructor を patch すると upstream facade を bypass し、`f.Name()` の script-visible semantics を変えることが観測された。file method coverage は object surface の owner が必要であり、filesystem boundary observability は zuru 固有ではなく minigo embedder 一般の benefit がある。
+
+**影響:** zuru の selected package-level coverage は upstream hook 統合までの interim とする。constructor patch が upstream file facade の `Name` semantics を壊す問題は bug として扱い、upstream hook/facade 統合後に selected patch の削除可否を検証する。coverage limitation は docs/event に残す。
+
+**証拠:** [file handle effect boundary の比較](../sketch/ja/2026-12-20-file-handle-effect-boundary.md)
+
 ## 2026-12-20: Taskfile test layout
 
 **決定:** Taskfile 側テストは pure helper unit test と zuru behavior test に分ける。pure helper は `taskfile_test.go` / `task_helpers_test.go` に `//go:build task` を付けて `go test -tags task ./...` で実行し、`task.*` intrinsic は直接呼ばない。task execution、dependency composition、command output dependent branch は zuru record/replay でテストし、stable fixture は secret review のうえ `testdata/zuru/*.trace.jsonl` に置く。通常の Go test から zuru binary を起動する wrapper は初期推奨にしない。
