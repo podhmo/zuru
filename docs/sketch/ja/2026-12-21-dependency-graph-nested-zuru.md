@@ -133,6 +133,6 @@ in-process dependency graph は dry-run で観測できるが、recursive zuru g
 ## 残っていること
 
 - 正式化する場合、direct argv heuristic のままにするか、zuru delegation metadata / output reconstruction contract を schema に入れるかが未決。open question `dependency-graph-product-surface` に統合した。
-- subdirectory delegation を stringly subprocess argv のままにするか、static resolution 可能な structured/typed surface にするかも未決。open question `static-subdirectory-task-delegation` に分離した。
+- subdirectory delegation を stringly subprocess argv のままにするか、static resolution 可能な structured/typed surface にするかも未決。現行仕様の変更も選択肢から外さず、open question `static-subdirectory-task-delegation` に分離した。
 - `task.Sh` 経由、wrapper 経由、複数 nested zuru の並行起動は未検証である。孫 zuru は unit test で nested container へ再帰的に接続できることを確認したが、intermediate child を `--dry-run` で実行するとその先の subprocess は skip され、graph はそこで打ち切られる。
 - graph には task 名、引数、command argv が入る。secret を argv や task arg に直接入れた場合は graph artifact にも出るため、利用者は入力と同じ sensitivity で扱う必要がある。`events.jsonl` と `command-trace.jsonl` は command output を含み得るため、experiment harness ではどちらも `0600` で保存する。
