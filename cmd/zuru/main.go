@@ -418,5 +418,6 @@ Taskfile API:
 
 Taskfile tooling:
   use zuru doctor to inspect module, zuru dependency, //go:build task, and named-file smoke checks
-  use -tags task or GOFLAGS=-tags=task for whole-package Go tooling`
+  use -tags task or GOFLAGS=-tags=task for whole-package Go tooling
+  write pure helper tests in tagged Go test files; use zuru record/replay for task behavior`
 }

@@ -78,7 +78,7 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 		Name:    "build_tags_tooling",
 		Status:  "ok",
 		Message: "use -tags task or GOFLAGS=-tags=task for whole-package Go tooling",
-		Hint:    "editor diagnostics may need gopls build flags; zuru does not force editor settings",
+		Hint:    "put pure helper tests in a //go:build task test file; test task intrinsics through zuru record/replay instead of go test",
 	})
 
 	smokeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
