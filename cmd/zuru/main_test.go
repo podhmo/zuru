@@ -1721,12 +1721,19 @@ func TestInitCreatesTaskfileAndRefusesOverwrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(src), "//go:build task") || !strings.Contains(string(src), "func Default() error") {
-		t.Fatalf("generated Taskfile mismatch: %s", src)
+	for _, want := range []string{"//go:build task", "func Default() error", "task.Deps(Lint, Build)", "task.F(Compile", "func Deploy(env string, replicas int, dryRun bool) error"} {
+		if !strings.Contains(string(src), want) {
+			t.Fatalf("generated Taskfile lacks %q:\n%s", want, src)
+		}
 	}
 	results := eventsOfType(events, "init.result")
 	if len(results) != 1 || results[0].Data["status"] != "created" {
 		t.Fatalf("init events mismatch: %#v", results)
+	}
+
+	code, events = runCLI(t, "run", "-f", path)
+	if code != 0 {
+		t.Fatalf("generated Taskfile run exit code = %d: %#v", code, events)
 	}
 
 	code, events = runCLI(t, "init", "-f", path)
@@ -1781,6 +1788,8 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"zuru run -f subdir/Taskfile.go",
 		"nested event forwarding into the parent event stream is not guaranteed",
 		"GOFLAGS=-tags=task",
+		"go doc github.com/podhmo/zuru/task",
+		"zuru init creates a representative starter Taskfile",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("help lacks %q:\n%s", want, text)

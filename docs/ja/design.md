@@ -145,7 +145,7 @@ zuru は example の `LoadDirScope` ベースの sibling 自動取り込みを�
 
 `list` も `run` も同じ file set を使う。`list` は minigo で実行せず file set を parse して task shape を抽出し、`run` は同じ file set を minigo に渡す。
 
-実行そのものは Go module を要求しない。`github.com/podhmo/zuru/task` は host binding が shadow するため、module-less directory の Taskfile でも実行できる。一方、editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。`//go:build task` 付き file は通常の `go test` / `go build` / gopls diagnostics から外れるため、whole-package check には `-tags task` または `GOFLAGS=-tags=task` を使う。root Taskfile は application package と namespace を共有し、helper name collision は `-tags task` の type-check で見える。初期版は execution を優先し、editor support の導線 (`zuru init` / `doctor`) は後続課題とする。
+実行そのものは Go module を要求しない。`github.com/podhmo/zuru/task` は host binding が shadow するため、module-less directory の Taskfile でも実行できる。一方、editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。`//go:build task` 付き file は通常の `go test` / `go build` / gopls diagnostics から外れるため、whole-package check には `-tags task` または `GOFLAGS=-tags=task` を使う。root Taskfile は application package と namespace を共有し、helper name collision は `-tags task` の type-check で見える。editor support の導線は `zuru init` / `zuru doctor` が担う。
 
 ### 6.2 load trace
 
@@ -222,6 +222,7 @@ zuru -h
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
 - 引数なしは usage error とし、error message は `zuru help` を案内する
 - `zuru help` / `--help` / `-h` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる。`zuru version` / `--version` は `version` event を出す
+- writer 向け public `task` API reference の canonical source は `go doc github.com/podhmo/zuru/task` / pkg.go.dev とする。binary には full reference を埋め込まず、`zuru help` はその導線を示し、`zuru init` は representative starter Taskfile を生成する。dry-run/replay など CLI operational semantics の入口は help text に残す
 
 `zuru list` は `task.info` event を task ごとに出す。`run` / `list` / `version` / `help` のいずれも `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。人間向け renderer は必要になった時点で JSONL を stdin に取る別 command として検討する。初期版では jq などの外部 tool に任せる。
 
