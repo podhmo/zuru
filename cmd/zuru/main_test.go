@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strconv"
@@ -2064,6 +2065,95 @@ func TestInitCreatesTaskfileAndRefusesOverwrite(t *testing.T) {
 	errs := eventsOfType(events, "error")
 	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "usage" {
 		t.Fatalf("overwrite error mismatch: %#v", errs)
+	}
+}
+
+// A built zuru binary must not require the Go toolchain for host-bound
+// execution. Run in a helper process because minigo memoizes toolchain
+// discovery per process.
+func TestRunWithoutGoToolchain(t *testing.T) {
+	const marker = "ZURU_TEST_RUN_WITHOUT_GO"
+	if os.Getenv(marker) == "1" {
+		taskfile := os.Getenv(marker + "_TASKFILE")
+		outDir := os.Getenv(marker + "_OUT")
+		runToFile := func(name string, args ...string) {
+			t.Helper()
+			f, err := os.Create(filepath.Join(outDir, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			code := runMain(context.Background(), append(args, "-f", taskfile), f)
+			if err := f.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if code != 0 {
+				t.Fatalf("%s exit code = %d", name, code)
+			}
+		}
+		runToFile("list.jsonl", "list")
+		runToFile("run.jsonl", "run")
+		return
+	}
+
+	dir := t.TempDir()
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	src := `//go:build task
+
+package main
+
+import (
+    "fmt"
+    "os"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default writes output through host-bound packages.
+func Default() error {
+    fmt.Println("fmt-ok")
+    if err := os.MkdirAll("out", 0755); err != nil { return err }
+    if err := os.WriteFile("out/marker", []byte("ok"), 0644); err != nil { return err }
+    task.Log("done")
+    return nil
+}
+`
+	if err := os.WriteFile(taskfile, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	emptyBin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(emptyBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRunWithoutGoToolchain$")
+	cmd.Env = append(os.Environ(),
+		marker+"=1",
+		marker+"_TASKFILE="+taskfile,
+		marker+"_OUT="+dir,
+		"PATH="+emptyBin,
+		"GOROOT="+filepath.Join(dir, "missing-goroot"),
+	)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("helper process: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "out", "marker")); err != nil {
+		t.Fatalf("host-bound os effect missing: %v", err)
+	}
+	for _, name := range []string{"list.jsonl", "run.jsonl"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		events := decodeEvents(t, b)
+		end := eventsOfType(events, "run.end")
+		if len(end) != 1 || end[0].Data["status"] != "ok" {
+			t.Fatalf("%s run.end mismatch: %#v", name, events)
+		}
+		for _, ev := range eventsOfType(events, "load.package") {
+			if _, hasErr := ev.Data["error"]; hasErr {
+				t.Fatalf("%s has speculative host-internal load error: %#v", name, ev.Data)
+			}
+		}
 	}
 }
 
