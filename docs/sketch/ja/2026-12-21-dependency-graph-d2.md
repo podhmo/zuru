@@ -2,6 +2,8 @@
 
 created: 2026-12-21
 
+note: このレポートは in-process dependency graph だけを対象にした初回 snapshot である。recursive zuru subprocess を含む拡張は [nested zuru subprocess を含む dependency graph 可視化](2026-12-21-dependency-graph-nested-zuru.md) を参照する。
+
 ## 目的
 
 zuru の task dependency を、nested dependency、parameterized dependency、dedup された shared dependency を含めて graph 化できるかを検証する。出力形式は d2 とし、Go module dependency には追加せず、d2 CLI を外部 process として使う。
