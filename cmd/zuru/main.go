@@ -49,13 +49,14 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 	if err != nil {
 		emitRunStart(emitter, cmd, argv, nil, nil, false)
 		emitter.Emit("error", zuruevents.ErrorData("usage", cmd, err))
-		return emitRunEnd(emitter, started, "error", 2, 0, 0)
+		return emitRunEnd(emitter, started, "error", 2, 0, 0, 0)
 	}
 	emitRunStart(emitter, cmd, argv, opts.files, opts.tasks, opts.dryRun)
 
 	status := "ok"
 	code := 0
-	taskCount := 0
+	taskStartedCount := 0
+	taskInfoCount := 0
 	commandCount := 0
 	switch cmd {
 	case "help":
@@ -87,7 +88,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 		}
 		if cmd == "list" {
 			for _, info := range r.Tasks() {
-				taskCount++
+				taskInfoCount++
 				emitter.Emit("task.info", map[string]any{"name": info.Name, "params": info.Params, "doc": info.Doc, "file": info.File})
 			}
 			break
@@ -114,10 +115,10 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 			emitter.Emit("error", zuruevents.ErrorData("replay", opts.recordCommands+opts.replayCommands, closeErr))
 			status, code = "error", 1
 		}
-		taskCount = r.RunCount()
+		taskStartedCount = r.RunCount()
 		commandCount = r.CommandCount()
 	}
-	return emitRunEnd(emitter, started, status, code, taskCount, commandCount)
+	return emitRunEnd(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount)
 }
 
 type cliOptions struct {
@@ -264,13 +265,14 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 	e.Emit("run.start", data)
 }
 
-func emitRunEnd(e *zuruevents.Emitter, started time.Time, status string, code, taskCount, commandCount int) int {
+func emitRunEnd(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int) int {
 	e.Emit("run.end", map[string]any{
-		"status":        status,
-		"exit_code":     code,
-		"duration_ms":   zuruevents.DurationMS(started),
-		"task_count":    taskCount,
-		"command_count": commandCount,
+		"status":             status,
+		"exit_code":          code,
+		"duration_ms":        zuruevents.DurationMS(started),
+		"task_started_count": taskStartedCount,
+		"task_info_count":    taskInfoCount,
+		"command_count":      commandCount,
 	})
 	return code
 }
@@ -279,7 +281,7 @@ func finishUsage(e *zuruevents.Emitter, started time.Time, argv []string, messag
 	emitRunStart(e, "usage", argv, nil, nil, false)
 	err := fmt.Errorf("%s", message)
 	e.Emit("error", zuruevents.ErrorData("usage", "zuru", err))
-	return emitRunEnd(e, started, "error", 2, 0, 0)
+	return emitRunEnd(e, started, "error", 2, 0, 0, 0)
 }
 
 func firstArg(args []string) string {
