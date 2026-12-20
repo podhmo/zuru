@@ -104,3 +104,37 @@ func TestParseGraphConnectsNestedZuruSubprocess(t *testing.T) {
 		t.Fatalf("renderD2 missing subprocess boundary edge:\n%s", rendered)
 	}
 }
+
+func TestParseGraphKeepsNestedZuruCommandWithoutExplicitTasks(t *testing.T) {
+	childLines := []string{
+		`{"type":"run.start","run_id":"child","data":{"command":"run"}}`,
+		`{"type":"error","run_id":"child","data":{"kind":"load","message":"missing Taskfile"}}`,
+		`{"type":"run.end","run_id":"child","data":{"status":"error","exit_code":1}}`,
+	}
+	var raw strings.Builder
+	raw.WriteString(`{"type":"task.start","run_id":"parent","span_id":"p1","data":{"name":"Default","args":[],"origin":"explicit"}}` + "\n")
+	raw.WriteString(`{"type":"cmd.start","run_id":"parent","span_id":"cmd1","parent_span_id":"p1","data":{"argv":["zuru","run","-f","missing/Taskfile.go","Build"],"dir":"."}}` + "\n")
+	for _, line := range childLines {
+		text, _ := json.Marshal(line)
+		fmt.Fprintf(&raw, `{"type":"cmd.stdout","run_id":"parent","span_id":"cmd1","parent_span_id":"p1","data":{"stream":"stdout","text":%s}}`+"\n", text)
+	}
+	g, err := parseGraph([]byte(raw.String()))
+	if err != nil {
+		t.Fatalf("parseGraph: %v", err)
+	}
+	if len(g.Children) != 0 {
+		t.Fatalf("child count = %d, want 0", len(g.Children))
+	}
+	if len(g.Nodes) != 2 {
+		t.Fatalf("parent nodes = %d, want root task plus subprocess command node", len(g.Nodes))
+	}
+	var spawnEdges int
+	for _, e := range g.Edges {
+		if e.Mode == "spawns" {
+			spawnEdges++
+		}
+	}
+	if spawnEdges != 1 {
+		t.Fatalf("spawn edges = %d, want 1", spawnEdges)
+	}
+}

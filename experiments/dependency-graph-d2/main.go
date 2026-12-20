@@ -396,6 +396,13 @@ func attachChildRuns(g *graph, events []event, depth int) error {
 	}
 	for _, spanID := range order {
 		cmd := commands[spanID]
+		commandLabel := shellJoin(cmd.argv)
+		commandKey := commandNodeKey(cmd.runID, cmd.spanID)
+		ensureNode(g, commandKey, commandLabel, nil).Origin = "subprocess"
+		parent := g.SpanNodes[cmd.parentSpanID]
+		if parent != "" {
+			addEdge(g, parent, commandKey, "spawns")
+		}
 		if len(cmd.stdout) == 0 {
 			continue
 		}
@@ -406,13 +413,6 @@ func attachChildRuns(g *graph, events []event, depth int) error {
 		}
 		if len(child.ExplicitKeys) == 0 {
 			continue
-		}
-		commandLabel := shellJoin(cmd.argv)
-		commandKey := commandNodeKey(cmd.runID, cmd.spanID)
-		ensureNode(g, commandKey, commandLabel, nil).Origin = "subprocess"
-		parent := g.SpanNodes[cmd.parentSpanID]
-		if parent != "" {
-			addEdge(g, parent, commandKey, "spawns")
 		}
 		for _, root := range child.ExplicitKeys {
 			addEdge(g, commandKey, root, "zuru run")
