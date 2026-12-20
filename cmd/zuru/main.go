@@ -20,15 +20,64 @@ import (
 
 var version = "dev"
 
+type quietLogFile interface {
+	io.Writer
+	io.Closer
+	Name() string
+}
+
+var createQuietLog = func() (quietLogFile, error) {
+	return os.CreateTemp("", "zuru-run-*.jsonl")
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	os.Exit(runMain(ctx, os.Args[1:], os.Stdout))
 }
 
-func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
+func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int) {
+	exitCode = 3
 	emitter := zuruevents.NewEmitter(stdout)
 	started := time.Now()
+	var quietLog quietLogFile
+	var quietLogPath string
+	defer func() {
+		if quietLog == nil {
+			return
+		}
+		_ = quietLog.Close()
+		if exitCode == 0 {
+			_ = os.Remove(quietLogPath)
+		}
+	}()
+	setupQuietLog := func() error {
+		if quietLog != nil {
+			return nil
+		}
+		f, err := createQuietLog()
+		if err != nil {
+			return err
+		}
+		quietLog = f
+		quietLogPath = f.Name()
+		emitter.SetMirror(f)
+		emitter.SetFilter(quietEventFilter)
+		return nil
+	}
+	finishRun := func(status string, code, taskStartedCount, taskInfoCount, commandCount int) int {
+		diagnosticLogIncomplete := false
+		if quietLog != nil {
+			if err := emitter.MirrorError(); err != nil {
+				diagnosticLogIncomplete = true
+				emitter.Emit("error", zuruevents.ErrorData("internal", "write quiet diagnostic log", err))
+				if code == 0 {
+					status, code = "error", 3
+				}
+			}
+		}
+		return emitRunEndWithDiagnosticLog(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, quietLogPath, diagnosticLogIncomplete)
+	}
 	if len(argv) == 0 {
 		return finishUsage(emitter, started, argv, "missing command; run 'zuru --help' for usage")
 	}
@@ -47,9 +96,23 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 
 	opts, err := parseOptions(cmd, argv[1:])
 	if err != nil {
+		var quietSetupErr error
+		if cmd == "run" && hasQuietFlag(argv[1:]) {
+			quietSetupErr = setupQuietLog()
+		}
 		emitRunStart(emitter, cmd, argv, nil, nil, false)
 		emitter.Emit("error", zuruevents.ErrorData("usage", cmd, err))
-		return emitRunEnd(emitter, started, "error", 2, 0, 0, 0)
+		if quietSetupErr != nil {
+			emitter.Emit("error", zuruevents.ErrorData("internal", "create quiet diagnostic log", quietSetupErr))
+		}
+		return finishRun("error", 2, 0, 0, 0)
+	}
+	if opts.quiet {
+		if err := setupQuietLog(); err != nil {
+			emitRunStart(emitter, cmd, argv, opts.files, opts.tasks, opts.dryRun)
+			emitter.Emit("error", zuruevents.ErrorData("internal", "create quiet diagnostic log", err))
+			return finishRun("error", 3, 0, 0, 0)
+		}
 	}
 	emitRunStart(emitter, cmd, argv, opts.files, opts.tasks, opts.dryRun)
 
@@ -118,7 +181,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 		taskStartedCount = r.RunCount()
 		commandCount = r.CommandCount()
 	}
-	return emitRunEnd(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount)
+	return finishRun(status, code, taskStartedCount, taskInfoCount, commandCount)
 }
 
 type cliOptions struct {
@@ -126,6 +189,7 @@ type cliOptions struct {
 	tasks          []runner.TaskSpec
 	positionals    []string
 	dryRun         bool
+	quiet          bool
 	traceEffects   bool
 	recordCommands string
 	replayCommands string
@@ -136,6 +200,11 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case a == "--quiet" || a == "-q":
+			if cmd != "run" {
+				return opts, fmt.Errorf("--quiet is only valid for run")
+			}
+			opts.quiet = true
 		case a == "--dry-run":
 			if cmd != "run" {
 				return opts, fmt.Errorf("--dry-run is only valid for run")
@@ -238,6 +307,30 @@ func optionValue(args []string, i *int, arg, name string) (string, error) {
 	return args[*i], nil
 }
 
+func hasQuietFlag(args []string) bool {
+	for _, arg := range args {
+		if arg == "--quiet" || arg == "-q" {
+			return true
+		}
+	}
+	return false
+}
+
+func quietEventFilter(typ string, data any) bool {
+	if typ == "error" {
+		return true
+	}
+	if typ != "run.end" {
+		return false
+	}
+	fields, ok := data.(map[string]any)
+	if !ok {
+		return true
+	}
+	status, _ := fields["status"].(string)
+	return status != "ok"
+}
+
 func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, tasks []runner.TaskSpec, dryRun bool) {
 	invocationCWD, _ := os.Getwd()
 	cwd := invocationCWD
@@ -266,14 +359,25 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 }
 
 func emitRunEnd(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int) int {
-	e.Emit("run.end", map[string]any{
+	return emitRunEndWithDiagnosticLog(e, started, status, code, taskStartedCount, taskInfoCount, commandCount, "", false)
+}
+
+func emitRunEndWithDiagnosticLog(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, diagnosticLogPath string, diagnosticLogIncomplete bool) int {
+	data := map[string]any{
 		"status":             status,
 		"exit_code":          code,
 		"duration_ms":        zuruevents.DurationMS(started),
 		"task_started_count": taskStartedCount,
 		"task_info_count":    taskInfoCount,
 		"command_count":      commandCount,
-	})
+	}
+	if diagnosticLogPath != "" && status != "ok" {
+		data["diagnostic_log_path"] = diagnosticLogPath
+	}
+	if diagnosticLogIncomplete {
+		data["diagnostic_log_incomplete"] = true
+	}
+	e.Emit("run.end", data)
 	return code
 }
 
@@ -372,7 +476,7 @@ func helpText() string {
 
 Usage:
   zuru list [-f Taskfile.go ...]
-  zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [Task[:arg1,arg2] ...]
+  zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [--quiet] [Task[:arg1,arg2] ...]
   zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod"}}'
@@ -396,6 +500,11 @@ Task selection:
 
 Execution model:
   the working directory is the Taskfile directory, not necessarily the caller's shell directory
+  --quiet (-q) suppresses routine stdout events; successful runs print nothing and delete their diagnostic log
+  failed or cancelled quiet runs print error events and terminal run.end with diagnostic_log_path
+  the diagnostic log contains the full JSONL event stream verbatim, including possible secrets
+  diagnostic log write failures are reported with diagnostic_log_incomplete and fail otherwise successful runs
+  use quiet mode only when the realtime JSONL event stream is not being consumed for observability
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
   zuru list is static discovery; zuru run is the execution check
   explicitly named files load even when build tags would exclude them

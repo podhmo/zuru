@@ -2,6 +2,7 @@
 package events
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -39,16 +40,41 @@ type Event struct {
 }
 
 type Emitter struct {
-	mu     sync.Mutex
-	w      io.Writer
-	runID  string
-	seq    atomic.Uint64
-	span   atomic.Uint64
-	closed bool
+	mu        sync.Mutex
+	w         io.Writer
+	runID     string
+	seq       atomic.Uint64
+	span      atomic.Uint64
+	closed    bool
+	filter    func(typ string, data any) bool
+	mirror    io.Writer
+	mirrorErr error
 }
 
 func NewEmitter(w io.Writer) *Emitter {
 	return &Emitter{w: w, runID: newRunID()}
+}
+
+// SetFilter installs an event filter. Returning false drops the event.
+func (e *Emitter) SetFilter(filter func(typ string, data any) bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.filter = filter
+}
+
+// SetMirror installs a writer that receives every event before filtering.
+func (e *Emitter) SetMirror(w io.Writer) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.mirror = w
+	e.mirrorErr = nil
+}
+
+// MirrorError returns the first mirror write error, if any.
+func (e *Emitter) MirrorError() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.mirrorErr
 }
 
 func (e *Emitter) RunID() string { return e.runID }
@@ -83,7 +109,21 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 	}
 	// The stream contract favors a completed line over failing the task:
 	// JSONL consumers cannot act on an event that never reached stdout.
-	_ = json.NewEncoder(e.w).Encode(ev)
+	var buf bytes.Buffer
+	_ = json.NewEncoder(&buf).Encode(ev)
+	if e.mirror != nil {
+		n, err := e.mirror.Write(buf.Bytes())
+		if err == nil && n != len(buf.Bytes()) {
+			err = io.ErrShortWrite
+		}
+		if err != nil && e.mirrorErr == nil {
+			e.mirrorErr = err
+		}
+	}
+	if e.filter != nil && !e.filter(typ, data) {
+		return
+	}
+	_, _ = e.w.Write(buf.Bytes())
 }
 
 func (e *Emitter) Error(kind string, err error) {
