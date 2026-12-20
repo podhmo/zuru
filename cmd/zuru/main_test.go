@@ -2106,6 +2106,7 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 	text := helps[0].Data["text"].(string)
 	for _, want := range []string{
 		"stdin and explicit env are stored only as digests",
+		"non-rewindable streaming stdin is a strict replay error",
 		"zuru run -f subdir/Taskfile.go",
 		"nested event forwarding into the parent event stream is not guaranteed",
 		"GOFLAGS=-tags=task",
