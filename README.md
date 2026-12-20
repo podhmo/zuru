@@ -50,7 +50,7 @@ For side-effect-only runs where the JSONL event stream is not consumed, use `--q
 zuru run --quiet Build
 ```
 
-A successful quiet run prints nothing and deletes its temporary diagnostic log. Failed or cancelled runs still print only `error` and terminal `run.end` JSONL events; `run.end.data.diagnostic_log_path` points to the retained full JSONL event stream. Use the default mode for interactive debugging or realtime machine consumers. Diagnostic logs can contain command/script output verbatim, including secrets.
+A successful quiet run prints nothing and deletes its temporary diagnostic log. Failed or cancelled runs still print only `error` and terminal `run.end` JSONL events; `run.end.data.diagnostic_log_path` points to the retained full JSONL event stream. Diagnostic log write failures are reported with `diagnostic_log_incomplete` and fail otherwise successful runs. Use the default mode for interactive debugging or realtime machine consumers. Diagnostic logs can contain command/script output verbatim, including secrets.
 
 ## Help and version
 

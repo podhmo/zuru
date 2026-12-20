@@ -220,7 +220,7 @@ zuru -h
 - canonical な structured invocation は repeated `--task-json` とする。comma・空白・JSON array・bool/int を確実に渡す場合はこちらを使う。`args` array は declaration order、`params` object は Go parameter name に対応する。両方の同時指定、unknown/missing/duplicate param、conversion failure は usage error にする
 - Go には default argument がないため、zuru は default value や暗黙 zero value 補完をしない。required param の省略は常に usage error にする
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
-- `--quiet` / `-q` は `run` 専用の suppression mode とする。stdout から routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。一方、full JSONL event stream は OS temporary directory の diagnostic log file に mirror し、成功時は削除、失敗・usage error・cancellation 時は保持する。保持した path は terminal `run.end` event の `data.diagnostic_log_path` に入れる。stdout には失敗時も `error` event と terminal `run.end` event だけを出す。出力を観測しない side-effect-only の実行向けであり、interactive debugging や realtime JSONL consumer には使わない。diagnostic log は command/script output を verbatim に含み secret を含み得るため、sensitive artifact として扱う。SIGKILL や host crash で cleanup できなかった場合は成功 run の log も残り得る
+- `--quiet` / `-q` は `run` 専用の suppression mode とする。stdout から routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。一方、full JSONL event stream は OS temporary directory の diagnostic log file に mirror し、成功時は削除、失敗・usage error・cancellation 時は保持する。保持した path は terminal `run.end` event の `data.diagnostic_log_path` に入れる。stdout には失敗時も `error` event と terminal `run.end` event だけを出す。出力を観測しない side-effect-only の実行向けであり、interactive debugging や realtime JSONL consumer には使わない。diagnostic log は command/script output を verbatim に含み secret を含み得るため、sensitive artifact として扱う。SIGKILL や host crash で cleanup できなかった場合は成功 run の log も残り得る。diagnostic log への write error は `kind:"internal"` の error event で報告し、他の failure がない場合は run を exit status 3 の error にする。その場合の `run.end` には `diagnostic_log_incomplete:true` を入れる
 - 引数なしは usage error とし、error message は `zuru help` を案内する
 - `zuru help` / `--help` / `-h` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる。`zuru version` / `--version` は `version` event を出す
 - writer 向け public `task` API reference の canonical source は `go doc github.com/podhmo/zuru/task` / pkg.go.dev とする。binary には full reference を埋め込まないが、`zuru help` は compact な API inventory と exact reference への導線を示し、`zuru init` は representative starter Taskfile を生成する。dry-run/replay など CLI operational semantics の入口は help text に残す
@@ -270,7 +270,7 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 | type | 意味 | 主な `data` |
 | --- | --- | --- |
 | `run.start` | run 開始 | zuru/minigo version、zuru revision metadata、argv、cwd、files、requested tasks、dry_run |
-| `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts、quiet failure 時の diagnostic log path |
+| `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts、quiet failure 時の diagnostic log path/incomplete flag |
 | `help` | help 出力 | command、text |
 | `version` | version 出力 | zuru、zuru revision metadata、minigo、go |
 | `error` | task context を持たない error | error object |
@@ -466,7 +466,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - error taxonomy test: parse/load error、trap code、panic、task error return、cancellation が error object kind と exit status に写像される
 - dependency test: dedup、parallel/serial、cycle が deadlock せず error になる
 - output capture test: `fmt.Println`、`os.Stdout`、`task.Log`、`task.Run`、direct `exec.Command`
-- quiet mode test: 成功時は stdout 無出力かつ diagnostic log を削除し、失敗時は `error` / `run.end` と `diagnostic_log_path` を残し、その file に suppress した full event stream を保持する
+- quiet mode test: 成功時は stdout 無出力かつ diagnostic log を削除し、失敗時は `error` / `run.end` と `diagnostic_log_path` を残し、その file に suppress した full event stream を保持する。diagnostic log write failure は `diagnostic_log_incomplete` 付きで報告する
 - dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る。coverage 外の returned-handle mutation を成功したかのように見せない
 - cwd test: 相対 path が Taskfile directory に固定される
 - file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない

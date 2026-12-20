@@ -15,9 +15,9 @@
 
 **理由:** JSONL-first output は agent observability の中心要件だが、jq などで event を読む必要がない side-effect-only の実行では、成功時の metadata や routine output 自体が console / agent context を汚染する。一方、suppressed output を完全に破棄すると、quiet run が失敗したときに原因調査へ必要な command/script output まで失われる。失敗時に stdout へ replay すると大量出力で context 汚染が戻るため、失敗時は file path だけを残す。
 
-**影響:** quiet mode は stdout の complete stream invariant の明示的な opt-out だが、失敗時の full event stream は diagnostic log から回復できる。interactive debugging、record/replay の検証、realtime machine consumer では default mode を使う。diagnostic log は command/script output を verbatim に含み secret を含み得る sensitive artifact なので、共有や cleanup は利用者の責務とする。SIGKILL や host crash では成功 run の log も残り得る。event schema version は変えず、filtering/mirroring は CLI behavior の追加として扱う。
+**影響:** quiet mode は stdout の complete stream invariant の明示的な opt-out だが、失敗時の full event stream は diagnostic log から回復できる。interactive debugging、record/replay の検証、realtime machine consumer では default mode を使う。diagnostic log は command/script output を verbatim に含み secret を含み得る sensitive artifact なので、共有や cleanup は利用者の責務とする。SIGKILL や host crash では成功 run の log も残り得る。diagnostic log への write error は `kind:"internal"` で報告し、他の failure がない場合は exit status 3 にする。欠損した log は `diagnostic_log_incomplete:true` で区別する。event schema version は変えず、filtering/mirroring は CLI behavior の追加として扱う。
 
-**証拠:** [`TestQuietRunSuppressesSuccessfulOutput`](../../cmd/zuru/main_test.go)、[`TestQuietRunKeepsFailureDiagnostics`](../../cmd/zuru/main_test.go)
+**証拠:** [`TestQuietRunSuppressesSuccessfulOutput`](../../cmd/zuru/main_test.go)、[`TestQuietRunKeepsFailureDiagnostics`](../../cmd/zuru/main_test.go)、[`TestQuietDiagnosticWriteFailureIsReported`](../../cmd/zuru/main_test.go)
 
 ## 2026-12-20: bare binary runtime boundary
 
