@@ -1,0 +1,65 @@
+# zuru examples
+
+Executable demos for learning zuru by observing its JSONL event stream. They are examples, not the canonical API reference. Use `zuru help` and `go doc github.com/podhmo/zuru/task` for the current contracts.
+
+## Prerequisites
+
+- the `zuru` binary on `PATH`
+- a Go toolchain (`zuru list` / `zuru run` resolve Go source through it)
+- optional: `jq` for the human-readable event filtering shown below
+
+From this repository you can build a local binary with:
+
+```sh
+ZURU_BIN_DIR=$(mktemp -d)
+go build -o "$ZURU_BIN_DIR/zuru" ./cmd/zuru
+export PATH="$ZURU_BIN_DIR:$PATH"
+```
+
+## How to read the demos
+
+Most examples are run from their own directory:
+
+```sh
+cd examples/01-taskfile-basics
+zuru list
+zuru run
+```
+
+All operational output is JSONL. Useful ad-hoc filters:
+
+```sh
+zuru run | jq -r 'select(.type == "log") | .task + ": " + .data.message'
+zuru run | jq -r 'select(.type == "run.end") | .data'
+zuru run | jq -r 'select(.type == "error") | .data.error.kind + ": " + .data.error.message'
+```
+
+## Examples
+
+| Example | Theme | Demonstrates | Main event types |
+| --- | --- | --- | --- |
+| [01-taskfile-basics](01-taskfile-basics/) | Task discovery and arguments | `Default`, doc comments, typed arguments, `task.Log`, environment input | `task.info`, `task.start/end`, `log`, `script.output` |
+| [02-dependencies](02-dependencies/) | Dependency composition | `task.Deps`, `task.SerialDeps`, `task.F`, deduplication, parallel lifecycle | `dep.edge`, `task.skip`, interleaved task events |
+| [03-commands-events](03-commands-events/) | Subprocesses and JSONL consumption | `task.Run`, `task.Sh`, `task.Output`, stdout capture, script output | `cmd.start/stdout/stderr/end`, `script.output`, `log` |
+| [04-files-dry-run](04-files-dry-run/) | Filesystem effects and dry-run | `os.WriteFile`, `os.MkdirAll`, `task.Target`, `--dry-run`, `--trace-effects` | `effect.start/end`, `log`, `run.end` |
+| [05-record-replay-testing](05-record-replay-testing/) | Taskfile testing strategy | tagged pure helper tests, command record/replay, output-dependent control flow | replay `cmd.start`, `log`, `run.end` |
+| [06-project-layout](06-project-layout/) | Multi-file and subdirectory layouts | repeated `-f`, helper files, subdirectory Taskfiles, `task.RunIn`, recursive zuru subprocesses | `cmd.stdout` carrying child JSONL, `log` |
+| [07-error-taxonomy](07-error-taxonomy/) | Failure diagnosis | task, command, dependency, cycle, and usage errors | `error`, failing `task.end/cmd.end`, terminal `run.end` |
+
+## Shared conventions
+
+- Taskfiles use `//go:build task`, so normal application builds do not include them.
+- Generated files stay inside the example's `out/` directory.
+- Examples avoid network access and secrets.
+- Taskfiles are trusted code; these examples are observability demos, not sandboxing demos.
+- The examples can be type-checked from the repository root with:
+
+```sh
+go test -run '^$' -tags task ./examples/...
+```
+
+The pure helper unit test in `05-record-replay-testing` runs with:
+
+```sh
+go test -tags task ./examples/05-record-replay-testing
+```

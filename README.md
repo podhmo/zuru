@@ -63,6 +63,7 @@ For editors and `go doc` to resolve types, the Go module containing the Taskfile
 
 ## Documents
 
+- [examples](examples/) — executable demos for core Taskfile and JSONL event features
 - [design.md](docs/ja/design.md) — current requirements and specification
 - [decisions.md](docs/ja/decisions.md) — durable design decisions
 - [open-questions.md](docs/ja/open-questions.md) — unresolved questions
