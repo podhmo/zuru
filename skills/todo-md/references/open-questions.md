@@ -37,8 +37,9 @@ When the decision is made:
 
 1. Change the item to `[x]` and put the decision first: `**決着:** ...` or the repository's equivalent term.
 2. Record the decision in the repository's decision or design document when one exists.
-3. Add actionable implementation work to `TODO.md`.
-4. Leave the `[x]` item in the live ledger for the next sweep; do not edit the archive in the decision change.
+3. Add actionable implementation work to `TODO.md` when the decision leaves work undone.
+4. State where the decision propagated in the entry itself: `反映: implemented: ...`, `反映: spec-only decision; todo: ...`, or `反映: deferred: no implementation required`. Include links or section names for the implementation/spec/TODO/decision record. A design-only change does not mean implementation is complete.
+5. Leave the `[x]` item in the live ledger for the next sweep; do not edit the archive in the decision change.
 
 If only part of the question was answered, split the unanswered part into a new `[ ]` item before marking the answered item `[x]`.
 

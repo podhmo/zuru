@@ -9,6 +9,15 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: open question propagation metadata
+
+**決定:** resolved open question entry には `反映:` metadata を必須とし、決定が implementation / spec-only + TODO / deferred のどこへ伝播したかを明示する。design-only change は implementation 完了を意味しない。
+
+**理由:** archive は履歴、design.md は現在の要求仕様、TODO.md は未実装 work の ledgerであり、どれか1つだけでは決定が実装済みか未実装かを判別できない。反映先を entry に書かないと、TODO 不要と判断したのか書き忘れたのかを区別できない。
+
+**影響:** open question を解消する change では、implemented work、spec section、TODO entry、deferred judgment の該当するものを archive entry に書く。永続的な判断は decisions.md に残し、未実装の actionable work は TODO.md に残す。
+
+
 ## 2026-12-20: deferred observability scope
 
 **決定:** nested zuru event forwarding と lazy load/init attribution は初期 contract に入れない。nested zuru subprocess では child JSONL を parent の command output text から二段階 decode する。lazy load/init では run-level `load.entry` / `load.package` を現行 contract の上限とする。
