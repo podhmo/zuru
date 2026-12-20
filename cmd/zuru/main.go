@@ -389,6 +389,12 @@ Task selection:
   positional Task:arg1,arg2 selects tasks in order; scalar args are parsed using the task parameter type
   repeated --task-json selects tasks in order; use ordered args or named params, never both
 
+Execution model:
+  the working directory is the Taskfile directory, not necessarily the caller's shell directory
+  the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
+  zuru list is static discovery; zuru run is the execution check
+  Taskfiles are trusted code; zuru is not an untrusted-script sandbox
+
 Effect tracing:
   effect events are emitted only for dry-run or explicit --trace-effects
   coverage is selected os package-level mutators; returned file-handle methods are not covered
