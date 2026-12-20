@@ -11,7 +11,7 @@ open question `os-exit-code-propagation` を検証し、Taskfile 内の `os.Exit
 - `os.Exit` を推奨 API にすること
 - interpreter process 内で `os.Exit` を task-local error に変えるような Go semantics の再定義
 - minigo CLI 自体の exit contract 変更
-- SIGINT/SIGTERM cancellation と subprocess tree cleanup。これは別 TODO のままである
+- SIGINT/SIGTERM cancellation の詳細検証。subprocess tree cleanup は main の先行 prototype にあるが、`os.Exit` process termination とは分ける
 
 ## 結論
 
@@ -101,6 +101,10 @@ zuru は `os.Stdout` / `os.Stderr` / `exec.Command` / selected file mutator を 
 
 その代わり、zuru は host binding を observation wrapper にして caller invocation と requested code を記録する。これにより minigo が code 0 の `ExitRequest` を error として返さなくても、causal task を `exit` として attribution できる。dependency の victim sibling が原因に見える問題も防げる。
 
+### main prototype との比較
+
+main の先行 prototype には graceful drain と subprocess tree cancellation は入っていたが、`os.Exit` の normalization はなく、base implementation と同じ問題が残っていた。つまり dependency failure を待つ機構があっても、`os.Exit(0)` の silent truncation と victim sibling attribution は解決しない。今回の wrapper は main の dependency drain を前提にしつつ、process termination request を観測して分類する追加 layer である。subprocess tree cancellation が利用可能になっても、script goroutine の termination semantics 自体は変わらないため、この観測は引き続き必要である。
+
 ### rejected alternatives
 
 - **requested code を zuru process exit code に伝播する**: usage/internal/cancellation code と衝突し、`run.end.exit_code` の意味が input dependent になる。
@@ -110,7 +114,6 @@ zuru は `os.Stdout` / `os.Stderr` / `exec.Command` / selected file mutator を 
 
 ## 残っていること
 
-- `os.Exit` を使わず error return を使う指針を agent guide に残す。
-- open question `os-exit-code-propagation` を resolved にする。
+- agent guide、open question archive、design への反映はこの change に含める。
 - `os.Exit` が sibling task 開始前に発火した場合は、その sibling command/task の開始自体を保証できない。これは graceful drain の例外として design に明記した。
-- 将来的に task-local cancellation/error isolation を minigo upstream に設計する場合でも、`os.Exit` の Go semantics を変える必要はない。通常 failure の cancellation design とは分ける。
+- 将来的に task-local cancellation/error isolation を minigo upstream に設計する場合でも、`os.Exit` の Go semantics を変える必要はない。通常 failure の cancellation design とは分け、既存の fail-fast TODO で追う。
