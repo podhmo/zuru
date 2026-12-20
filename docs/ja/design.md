@@ -3,7 +3,7 @@
 status: draft
 created: 2026-12-19
 
-この文書は zuru の要求仕様である。設計判断の理由・検証結果・upstream triage の履歴は [decisions.md](decisions.md) に記録し、未解決の論点は [open questions](open-questions.md) に分離する。実験の詳細は `docs/sketch/ja/` に残し、この文書には現在の要求と制約だけを書く。
+この文書は zuru の要求仕様である。永続的な設計判断の理由は [decisions.md](decisions.md)、未解決の論点は [open questions](open-questions.md)、解決済み open questions の履歴は [open-questions-archive.md](open-questions-archive.md) に分離する。実験の詳細は `docs/sketch/ja/` に残し、この文書には現在の要求と制約だけを書く。
 
 ## 1. 目的
 
