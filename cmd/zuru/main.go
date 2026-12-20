@@ -400,6 +400,7 @@ Execution model:
 Effect tracing:
   effect events are emitted only for dry-run or explicit --trace-effects
   coverage is selected os package-level mutators; returned file-handle methods are not covered
+  os.Chdir is unsupported because the virtual working directory is fixed to the Taskfile directory
 
 Command traces:
   recorded stdout, stderr, and exit codes are verbatim and may contain secrets

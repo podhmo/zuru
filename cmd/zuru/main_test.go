@@ -2271,13 +2271,17 @@ func TestOpenFileReturnedHandleStillWorksWhenTraced(t *testing.T) {
 
 package main
 
-import "os"
+import (
+    "fmt"
+    "os"
+)
 
 // Default writes through a returned handle.
 func Default() error {
     f, err := os.OpenFile("handle.txt", os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
     if err != nil { return err }
     defer f.Close()
+    fmt.Println(f.Name())
     _, err = f.WriteString("x")
     return err
 }
@@ -2294,6 +2298,216 @@ func Default() error {
 	ends := eventsOfType(events, "effect.end")
 	if len(ends) != 1 || ends[0].Data["status"] != "ok" {
 		t.Fatalf("openfile effect mismatch: %#v", ends)
+	}
+	outputs := eventsOfType(events, "script.output")
+	if len(outputs) != 1 || outputs[0].Data["text"] != "handle.txt\n" {
+		t.Fatalf("file name output mismatch: %#v", outputs)
+	}
+}
+
+func TestFailedOSEffectKeepsEffectErrorKind(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default returns a filesystem failure.
+func Default() error {
+    return os.Remove("missing.txt")
+}
+`,
+	})
+	code, events := runCLI(t, "run", "--trace-effects", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1: %#v", code, events)
+	}
+	ends := eventsOfType(events, "effect.end")
+	if len(ends) != 1 || ends[0].Data["status"] != "error" {
+		t.Fatalf("effect end mismatch: %#v", ends)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) == 0 || errs[len(errs)-1].Data["error"].(map[string]any)["kind"] != "effect" {
+		t.Fatalf("effect error kind mismatch: %#v", errs)
+	}
+}
+
+func TestTruncateLargeSizeKeepsInt64Width(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default grows a sparse file beyond the uint32 range.
+func Default() error {
+    return os.Truncate("large.bin", 1<<32)
+}
+`,
+	})
+	if err := os.WriteFile(filepath.Join(dir, "large.bin"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	st, err := os.Stat(filepath.Join(dir, "large.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != 1<<32 {
+		t.Fatalf("large.bin size = %d, want %d", st.Size(), int64(1<<32))
+	}
+}
+
+func TestTruncateAbsolutePathDoesNotCleanSymlinkDotdot(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default passes an absolute path whose .. follows a symlink.
+func Default() error {
+    cwd, err := os.Getwd()
+    if err != nil { return err }
+    return os.Truncate(cwd+"/link/../target", 0)
+}
+`,
+	})
+	if err := os.MkdirAll(filepath.Join(dir, "realdir", "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("realdir", "sub"), filepath.Join(dir, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "realdir", "target"), []byte("truncated"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "target"), []byte("decoy"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "realdir", "target"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(content) != 0 {
+		t.Fatalf("realdir/target content = %q, want empty", content)
+	}
+	content, err = os.ReadFile(filepath.Join(dir, "target"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "decoy" {
+		t.Fatalf("lexically cleaned target content = %q, want decoy", content)
+	}
+}
+
+func TestTruncateTrailingSeparatorDoesNotTruncateRegularFile(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default passes a trailing separator after a regular file name.
+func Default() error {
+    return os.Truncate("output.log/", 0)
+}
+`,
+	})
+	if err := os.WriteFile(filepath.Join(dir, "output.log"), []byte("keep"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1: %#v", code, events)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, "output.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(content) != "keep" {
+		t.Fatalf("output.log content = %q, want keep", content)
+	}
+}
+
+func TestTruncateAcceptsIntegerValuedExponentConstant(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default uses an exponent constant that Go can represent as int64.
+func Default() error {
+    return os.Truncate("output.log", 1e6)
+}
+`,
+	})
+	if err := os.WriteFile(filepath.Join(dir, "output.log"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	st, err := os.Stat(filepath.Join(dir, "output.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != int64(1e6) {
+		t.Fatalf("output.log size = %d, want %d", st.Size(), int64(1e6))
+	}
+}
+
+func TestOSChdirIsUnsupported(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default tries to leave the Taskfile directory.
+func Default() error {
+    if err := os.Mkdir("nested", 0755); err != nil { return err }
+    if err := os.Chdir("nested"); err != nil { return err }
+    return os.WriteFile("inside.txt", []byte("x"), 0644)
+}
+`,
+	})
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "--trace-effects", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1: %#v", code, events)
+	}
+	if got, err := os.Getwd(); err != nil || got != cwd {
+		t.Fatalf("host cwd changed: got=%q err=%v want=%q", got, err, cwd)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "nested", "inside.txt")); !os.IsNotExist(err) {
+		t.Fatalf("inside.txt exists or stat failed: %v", err)
+	}
+	ends := eventsOfType(events, "effect.end")
+	if len(ends) != 2 || ends[1].Data["status"] != "unsupported" {
+		t.Fatalf("chdir effect mismatch: %#v", ends)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) == 0 || errs[len(errs)-1].Data["error"].(map[string]any)["kind"] != "effect" {
+		t.Fatalf("effect error kind mismatch: %#v", errs)
 	}
 }
 
@@ -2348,7 +2562,7 @@ func Default() error {
 		"chmod": "skipped", "create": "unsupported", "createtemp": "unsupported", "link": "skipped",
 		"mkdir": "skipped", "mkdirall": "skipped", "mkdirtemp": "unsupported", "openfile": "unsupported",
 		"remove": "skipped", "removeall": "skipped", "rename": "skipped", "symlink": "skipped",
-		"truncate": "skipped", "writefile": "skipped", "chdir": "skipped", "clearenv": "skipped",
+		"truncate": "skipped", "writefile": "skipped", "chdir": "unsupported", "clearenv": "skipped",
 		"setenv": "skipped", "unsetenv": "skipped",
 	}
 	if len(got) != len(want) {
