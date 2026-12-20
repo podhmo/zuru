@@ -11,8 +11,9 @@ Executable demos for learning zuru by observing its JSONL event stream. They are
 From this repository you can build a local binary with:
 
 ```sh
-go build -o /tmp/zuru ./cmd/zuru
-export PATH=/tmp:$PATH
+ZURU_BIN_DIR=$(mktemp -d)
+go build -o "$ZURU_BIN_DIR/zuru" ./cmd/zuru
+export PATH="$ZURU_BIN_DIR:$PATH"
 ```
 
 ## How to read the demos
