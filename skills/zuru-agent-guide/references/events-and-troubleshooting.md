@@ -101,7 +101,7 @@ working directory, environment-relevant behavior, and parallelism.
 
 | Symptom | Likely cause | Next action |
 | --- | --- | --- |
-| `unknown command --help` | binary only supports `help` subcommand in current builds | run `zuru help` |
+| `unknown command X` | typo or unsupported command name | run `zuru --help` and compare the command inventory |
 | `no task "X"` | invalid task shape, wrong file set, or typo | compare with `zuru list` and task shape rules |
 | task appears in `list` but runtime says undefined helper | helper is in an unloaded sibling file | pass repeated `-f` |
 | editor cannot resolve `github.com/podhmo/zuru/task` | module does not require zuru | run `zuru doctor`; add module dependency |

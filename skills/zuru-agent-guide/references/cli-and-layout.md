@@ -10,12 +10,11 @@ use this reference for the non-obvious parts.
 Query the actual binary first:
 
 ```sh
-zuru help
-zuru version
+zuru --help
+zuru --version
 ```
 
-Current builds may treat `--help`, `-h`, and `--version` as unknown commands.
-Use the subcommands `help` and `version` instead.
+The canonical subcommands `zuru help` and `zuru version` are also accepted.
 
 Typical operations:
 
@@ -141,7 +140,7 @@ stream as first-class spans.
 Check both version output and how the binary was produced before debugging:
 
 ```sh
-zuru version
+zuru --version
 ```
 
 Module-installed binaries report the Go module version in `zuru`. Source-built

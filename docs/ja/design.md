@@ -205,7 +205,10 @@ zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [Task ...]
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod","dry_run":true}}'
 zuru version
+zuru --version
 zuru help
+zuru --help
+zuru -h
 ```
 
 - default Taskfile は `./Taskfile.go`。複数 file を読む場合は `-f` を繰り返す
@@ -215,7 +218,8 @@ zuru help
 - canonical な structured invocation は repeated `--task-json` とする。comma・空白・JSON array・bool/int を確実に渡す場合はこちらを使う。`args` array は declaration order、`params` object は Go parameter name に対応する。両方の同時指定、unknown/missing/duplicate param、conversion failure は usage error にする
 - Go には default argument がないため、zuru は default value や暗黙 zero value 補完をしない。required param の省略は常に usage error にする
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
-- `zuru help` / `--help` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる
+- 引数なしは usage error とし、error message は `zuru help` を案内する
+- `zuru help` / `--help` / `-h` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる。`zuru version` / `--version` は `version` event を出す
 
 `zuru list` は `task.info` event を task ごとに出す。`run` / `list` / `version` / `help` のいずれも `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。人間向け renderer は必要になった時点で JSONL を stdin に取る別 command として検討する。初期版では jq などの外部 tool に任せる。
 

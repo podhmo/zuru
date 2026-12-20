@@ -30,9 +30,15 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) int {
 	emitter := zuruevents.NewEmitter(stdout)
 	started := time.Now()
 	if len(argv) == 0 {
-		return finishUsage(emitter, started, argv, "missing command")
+		return finishUsage(emitter, started, argv, "missing command; run 'zuru --help' for usage")
 	}
 	cmd := argv[0]
+	switch cmd {
+	case "--help", "-h":
+		cmd = "help"
+	case "--version":
+		cmd = "version"
+	}
 	switch cmd {
 	case "list", "run", "doctor", "init", "version", "help":
 	default:
@@ -371,8 +377,12 @@ Usage:
   zuru doctor [-f Taskfile.go]
   zuru init [-f Taskfile.go]
   zuru version
+  zuru --version
   zuru help
+  zuru --help
+  zuru -h
 
+Running zuru without a command is a usage error; use zuru --help for this text.
 All operational output is emitted as JSON Lines on stdout.
 
 Task selection:
