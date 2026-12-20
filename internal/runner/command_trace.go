@@ -238,7 +238,13 @@ func resolveRecordedDir(baseDir string, rec *recordedCommand) error {
 	if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("must be a taskfile-relative path, got %q", rec.DirRel)
 	}
-	rec.Dir = filepath.Clean(filepath.Join(baseDir, rel))
+	resolved := filepath.Clean(filepath.Join(baseDir, rel))
+	recorded := filepath.Clean(rec.Dir)
+	if relToRecorded, err := filepath.Rel(resolved, recorded); err == nil && relToRecorded == "." {
+		rec.Dir = recorded
+	} else {
+		rec.Dir = resolved
+	}
 	return nil
 }
 
