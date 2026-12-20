@@ -2157,6 +2157,36 @@ func Default() error {
 	}
 }
 
+func TestDoctorWithoutGoCommandDegradesToolingChecks(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default runs the task.
+func Default() error { return nil }
+`,
+	})
+	path := filepath.Join(dir, "Taskfile.go")
+	t.Setenv("PATH", t.TempDir())
+
+	code, events := runCLI(t, "doctor", "-f", path)
+	if code != 0 {
+		t.Fatalf("doctor exit code = %d: %#v", code, events)
+	}
+	checks := eventsOfType(events, "doctor.check")
+	byName := map[string]testEvent{}
+	for _, ev := range checks {
+		byName[ev.Data["check"].(string)] = ev
+	}
+	if byName["go_toolchain"].Data["status"] != "warn" {
+		t.Fatalf("go_toolchain check mismatch: %#v", checks)
+	}
+	if got := byName["named_file_smoke"].Data["message"]; got != "go test named-file smoke check skipped" {
+		t.Fatalf("named_file_smoke message mismatch: %#v", checks)
+	}
+}
+
 func TestDoctorReportsToolingGuidance(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Taskfile.go")
@@ -2201,6 +2231,9 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"nested event forwarding into the parent event stream is not guaranteed",
 		"GOFLAGS=-tags=task",
 		"go doc github.com/podhmo/zuru/task",
+		"host-bound task APIs and host-bound standard-library packages work without the go command",
+		"task.Output(name string, args ...string) (string, error); empty output in dry-run",
+		"editor and go doc support need the module dependency; zuru runtime execution does not",
 		"zuru init creates a representative starter Taskfile",
 		"the working directory is the Taskfile directory",
 		"zuru list is static discovery; zuru run is the execution check",

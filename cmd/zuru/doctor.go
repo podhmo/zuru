@@ -57,6 +57,18 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 		checks = append(checks, doctorCheck{Name: "build_tag", Status: "warn", Message: "Taskfile does not declare //go:build task", Hint: "add //go:build task so application builds do not include task code"})
 	}
 
+	goPath, goErr := exec.LookPath("go")
+	if goErr != nil {
+		checks = append(checks, doctorCheck{
+			Name:    "go_toolchain",
+			Status:  "warn",
+			Message: "go command not found",
+			Hint:    "zuru list/run can use host-bound packages without Go; editor support and Go tests need Go tooling, and source-only stdlib imports need a readable GOROOT",
+		})
+	} else {
+		checks = append(checks, doctorCheck{Name: "go_toolchain", Status: "ok", Message: "go command found at " + goPath})
+	}
+
 	modFile := findGoMod(filepath.Dir(file))
 	if modFile == "" {
 		checks = append(checks,
@@ -81,15 +93,19 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 		Hint:    "put pure helper tests in a //go:build task test file; test task intrinsics through zuru record/replay instead of go test",
 	})
 
-	smokeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(smokeCtx, "go", "test", "-run", "^$", filepath.Base(file))
-	cmd.Dir = filepath.Dir(file)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		checks = append(checks, doctorCheck{Name: "named_file_smoke", Status: "warn", Message: "go test " + filepath.Base(file) + " failed", Hint: compactOutput(string(out))})
+	if goErr != nil {
+		checks = append(checks, doctorCheck{Name: "named_file_smoke", Status: "warn", Message: "go test named-file smoke check skipped", Hint: "install Go and run: go test -run ^$ " + filepath.Base(file)})
 	} else {
-		checks = append(checks, doctorCheck{Name: "named_file_smoke", Status: "ok", Message: "go test " + filepath.Base(file) + " passed"})
+		smokeCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(smokeCtx, "go", "test", "-run", "^$", filepath.Base(file))
+		cmd.Dir = filepath.Dir(file)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			checks = append(checks, doctorCheck{Name: "named_file_smoke", Status: "warn", Message: "go test " + filepath.Base(file) + " failed", Hint: compactOutput(string(out))})
+		} else {
+			checks = append(checks, doctorCheck{Name: "named_file_smoke", Status: "ok", Message: "go test " + filepath.Base(file) + " passed"})
+		}
 	}
 	return checks
 }
