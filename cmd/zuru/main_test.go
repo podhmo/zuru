@@ -671,7 +671,8 @@ func Default() error { task.Deps(SlowDep, ExitDep); return nil }
 		t.Fatalf("run error count = %d: %#v", len(errs), errs)
 	}
 	runErr := errs[0].Data["error"].(map[string]any)
-	if runErr["kind"] != "dependency" || runErr["requested_exit_code"] != float64(0) || !strings.Contains(runErr["message"].(string), "dep ExitDep") {
+	message := runErr["message"].(string)
+	if runErr["kind"] != "dependency" || runErr["requested_exit_code"] != float64(0) || strings.Count(message, "dep ExitDep") != 1 {
 		t.Fatalf("run error mismatch: %#v", runErr)
 	}
 	cmdEnds := eventsOfType(events, "cmd.end")

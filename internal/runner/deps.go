@@ -174,7 +174,8 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 				if err == nil || !errors.As(err, &exitErr) {
 					err = newExitError(obs.code)
 				}
-				firstErr = &dependencyError{label: st.label, err: err}
+				firstErr = err
+				firstLabel = st.label
 				matched = true
 				break
 			}
@@ -182,7 +183,8 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 				for _, st := range states {
 					var exitErr *exitError
 					if errors.As(st.err, &exitErr) {
-						firstErr = &dependencyError{label: st.label, err: st.err}
+						firstErr = st.err
+						firstLabel = st.label
 						break
 					}
 				}
