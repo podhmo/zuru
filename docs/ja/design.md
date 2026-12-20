@@ -250,7 +250,7 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 
 | field | 必須 | 意味 |
 | --- | --- | --- |
-| `v` | yes | event schema version。現在値は 2 |
+| `v` | yes | event schema version。現在値は 3 |
 | `seq` | yes | process 内で単調増加する整数。並列出力の全順序を表す |
 | `ts` | yes | event 発生時刻。UTC の RFC3339Nano |
 | `run_id` | yes | zuru process 1回を表す ID |
@@ -287,7 +287,7 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 | `effect.start` | filesystem effect 開始または dry-run 予定 | op、path、dry_run |
 | `effect.end` | filesystem effect 終了または dry-run skip | status、duration_ms、error object |
 
-`run.end.task_count` は `run` command では emit された `task.start` lifecycle invocation 数とする。dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`list` command では task を実行しないため、emit された `task.info` 数とする。schema v1 では `task_count` は explicit top-level task 数、`task.start.data.args` は入力形式依存の representation だった。これらの意味変更をまとめて schema version 2 とする。
+`run.end` では task 関連 count を command ごとの曖昧な `task_count` に入れず、2つの field に分ける。`task_started_count` は emit された `task.start` lifecycle invocation 数とし、dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`task_info_count` は emit された `task.info` event 数とする。`run` では通常 `task_info_count` が 0、`list` では task を実行しないため `task_started_count` が 0 になる。schema v1 では `task_count` は explicit top-level task 数、schema v2 では command によって task invocation 数または task discovery 数を意味した。曖昧な `task_count` を明示的な2 field へ分ける意味変更を schema version 3 とする。
 
 `effect.*` は default では dry-run と明示的な trace mode でだけ出す。通常実行で数千件の file write を event 化すると signal が埋もれるためである。subprocess は task runner の中心的な effect なので default で `cmd.*` を出す。
 
