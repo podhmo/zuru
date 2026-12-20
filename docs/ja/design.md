@@ -430,6 +430,8 @@ zuru run --replay-commands trace.jsonl Build
 - record fixture は sensitive artifact と見なす。自動 redaction を保証せず、commit する場合は利用者が review/sanitize する
 - stdin と explicit env は値ではなく canonical digest を key material として保存する。inherited environment は全量保存しない
 
+stdin digest は command を start する前に、reader を消費せず計算できる必要がある。`bytes.Buffer` / `bytes.Reader` / `strings.Reader` では未読 suffix を digest 化し、seekable reader では現在位置から EOF までを stream hash して元の位置へ rewind する。seekable input を全部 memory buffer にはしない代わりに、record/replay では入力サイズに比例した read cost を1回受け入れる。rewind できない streaming reader では digest と実行入力の両方を保証できないため、record/replay mode では command を実行せず `kind:"replay"` の strict error にする。通常実行では streaming stdin をそのまま使える。
+
 並列実行時の replay key は canonical argv、normalized dir、stdin digest、explicit env digest、per-key occurrence counter から作る。argv/dir/stdin/env が完全に同じ並列 command が異なる output を返す場合、初期版は deterministic replay の対象外とする。explicit fake label は direct `os/exec` と Go source 互換の surface が重いため初期 scope に入れない。
 
 ## 14. cancellation と timeout

@@ -98,7 +98,11 @@ review it before committing.
 
 A command absent from the fixture is a test-infrastructure failure, not a normal
 command failure. Keep the invocation close to the recorded one, including argv,
-working directory, environment-relevant behavior, and parallelism.
+working directory, environment-relevant behavior, and parallelism. stdin is part
+of the key only as a digest. Buffered and seekable readers use their unread
+suffix; a non-rewindable streaming reader cannot be keyed without consuming it,
+so record/replay fails before executing that command. Use a buffered reader or
+a seekable file for replayable stdin.
 
 ## Common symptoms and next actions
 
