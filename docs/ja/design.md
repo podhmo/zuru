@@ -157,7 +157,7 @@ zuru は loading scope を invocation だけで推測させず、logical load tr
 - host-bound import (`fmt` など) は source resolver に現れない。`Engine.BoundPackages()` と join し、declared imports 側で `resolution: host-bound` と exact に分類する
 - host binding の内部都合で source interpretation される package (`io/fs` など) は user import ではないが実際には load される。隠さず、`origin: host-internal` / `user-source` / `ambiguous` として区別する。user import closure にもある package が host-internal use によって先に materialize された場合は exact attribution ができないため `ambiguous` にする。cache 済み package を user import が後から利用しても新しい `load.package` は出ない。usage 判定は declared imports と join する
 - unused function の中だけで使われる import は lazy materialization されないことがある。`load.package` は実際に load されたものだけを示し、potential dependency は static import scan 側で見る
-- upstream hook がない間の interim implementation では、`load.package` は run-level event とし、task attribution を保証しない。lazy import は任意の task goroutine から起動され得る一方、minigo v0.1.0 の import loader は caller context を伝えないため、trigger task を確実には復元できない。ただし現行 contract では run-level の load scope 透明化までを要件とし、trigger task 単位の cost attribution は foundation blocker にしない。実害が具体化した場合は [minigo#1569](https://github.com/podhmo/minigo/issues/1569) を再検討する
+- upstream hook がない間の interim implementation では、`load.package` は run-level event とし、task attribution を保証しない。lazy import は任意の task goroutine から起動され得る一方、minigo v0.1.0 の import loader は caller context を伝えないため、trigger task を確実には復元できない。現行 contract では run-level の load scope 透明化までを要件とし、trigger task 単位の cost attribution や package init duration event は foundation blocker にしない。実害が具体化した場合は [minigo#1569](https://github.com/podhmo/minigo/issues/1569) を再検討する。その場合の preferred shape は raw resolver metadata ではなく logical lifecycle event hook とし、context propagation は trigger attribution の内部前提として扱う
 - package initialization 自体は抑制しない。listed file の `init` は Go と同じく実行される。minigo には `WithInitMode` / `LazyInit` があるが、これは inspection/tool 向けで、通常 `run` に使うと uninitialized package state を観測し得る。zuru の `run` は `GoCompatibleInit` を使う。init start/end の厳密な trace は minigo public API に hook がないため現行 implementation にはないが、現時点では debugging 精度の改善候補として扱う
 
 `LoadDirScope` は entry file selection が resolver を通らないため、wrapper resolver では entry scope の load trace を作れない。成功後の `pkg.GoFiles` は読めるが、parse/index error 時には失われる。これも zuru が automatic sibling loading を採らない理由である。
@@ -168,7 +168,7 @@ subdirectory task の扱いは目的別に分ける。
 
 - reusable logic は same-module subpackage として普通に Go import する。これは task composition ではなく code reuse として扱う
 - independent な subdirectory task set は `zuru run -f subdir/Taskfile.go` で直接実行できるようにする。cwd と module context は subdir 側に anchor する
-- root task から subdirectory task へ delegate する必要がある場合、初期の正式 composition model は recursive zuru subprocess とする。nested module を跨いでも engine context の誤用が起きない。child zuru の JSONL は parent から command output text に見えるため、agent は二段階 decode できるが、nested event forwarding は保証しない
+- root task から subdirectory task へ delegate する必要がある場合、初期の正式 composition model は recursive zuru subprocess とする。nested module を跨いでも engine context の誤用が起きない。child zuru の JSONL は parent から command output text に見えるため、agent は二段階 decode できる。nested event forwarding は初期 contract に入れず保証しない。将来必要になった場合は child event を無修正で混入せず、parent/child `run_id` と parent span を保持する additive envelope/correlation schema として設計する
 - cross-directory file list で root と subdirectory を1つの package にすることはしない。minigo/Go の file-list rule に反する
 - in-process namespace API は初期 scope に入れない。event span、cancellation、dedup を統合できる可能性はあるが、module boundary、engine lifecycle、task identity、run-scoped binding の設計を必要とするため、recursive subprocess で不足が具体化してから再検討する
 
