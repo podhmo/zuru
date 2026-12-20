@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/constant"
 	"strconv"
+	"strings"
 
 	"github.com/podhmo/minigo/runtime"
 )
@@ -45,11 +46,32 @@ func strOf(v runtime.Value) string {
 			return strOf(nested)
 		}
 		return fmt.Sprint(x.V)
+	case *runtime.Slice:
+		return formatSlice(x)
 	case runtime.Nil, *runtime.TypedNil, *runtime.IfaceNil:
 		return "<nil>"
 	default:
 		return fmt.Sprint(x)
 	}
+}
+
+func formatSlice(s *runtime.Slice) string {
+	var out strings.Builder
+	out.WriteByte('[')
+	for i := int64(0); i < s.Len(); i++ {
+		if i > 0 {
+			out.WriteByte(' ')
+		}
+		var elem runtime.Value
+		if s.Virtual() {
+			elem = s.Zero
+		} else {
+			elem = s.Elems[int(i)]
+		}
+		out.WriteString(strOf(elem))
+	}
+	out.WriteByte(']')
+	return out.String()
 }
 
 func strArg(label string, args []runtime.Value, i int) (string, error) {

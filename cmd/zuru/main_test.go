@@ -214,6 +214,42 @@ func Deploy(env, region string) { task.Log(env, region) }
 	}
 }
 
+func TestTaskLogFormatsSlicesWithoutInternals(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default logs slices.
+func Default() {
+    xs := []string{"x", "y"}
+    task.Log("slice", xs)
+    task.Log("ints", []int{1, 2})
+    task.Log("nested", [][]string{{"a"}, {"b", "c"}})
+}
+
+// Many logs variadic strings.
+func Many(tags ...string) { task.Log("variadic", tags) }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Default", "Many:x,y")
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 4 {
+		t.Fatalf("log count = %d: %#v", len(logs), logs)
+	}
+	want := []string{"slice [x y]", "ints [1 2]", "nested [[a] [b c]]", "variadic [x y]"}
+	for i, ev := range logs {
+		if ev.Data["message"] != want[i] {
+			t.Fatalf("log %d message = %#v, want %q", i, ev.Data["message"], want[i])
+		}
+	}
+}
+
 func TestTaskErrorProducesStructuredError(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
