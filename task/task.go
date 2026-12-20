@@ -10,6 +10,20 @@
 // tasks and are omitted from zuru list. Give each task a doc comment whose
 // first line summarizes the operation.
 //
+// # Process termination
+//
+// Do not call os.Exit in composable tasks. zuru preserves interpreter-process
+// termination semantics, so defers can be skipped and sibling script goroutines
+// can end. Every requested code, including zero, is classified as an exit-kind
+// failure and zuru's own process exit status stays normalized to 1. Return nil
+// or an error instead.
+//
+// # Subprocess cancellation
+//
+// Commands started through Run, RunIn, Output, and Sh use their own process
+// group on Unix, so cancellation reaches ordinary shell children and
+// grandchildren promptly.
+//
 // # Testing Taskfiles
 //
 // Compiled Go tests see these declarations as stubs, so they must not invoke
@@ -64,20 +78,24 @@ func RunIn(dir, name string, args ...string) error { panic("minigo intrinsic") }
 //
 // stdout is captured for the return value rather than streamed as output;
 // stderr is still streamed through zuru. Use Run when stdout is progress
-// output rather than a value needed for control flow.
+// output rather than a value needed for control flow. In dry-run Output
+// returns an empty string because the command did not run.
 func Output(name string, args ...string) (string, error) { panic("minigo intrinsic") }
 
 // Target reports whether target exists and is not older than any dependency file.
 //
 // Relative paths are resolved from the Taskfile directory. Missing target or
-// any newer dependency makes Target return false.
+// any newer dependency makes Target return false. Target is an explicit
+// mtime check, not an automatic output cache; zuru does not hash content or
+// skip a task merely because its name was run before.
 func Target(target string, deps ...string) (bool, error) { panic("minigo intrinsic") }
 
 // Log emits a structured task log event.
 //
 // Arguments are joined with spaces using zuru's runtime value formatting. Use
 // Log for semantic facts an agent should consume; use fmt.Print-style output
-// only for incidental human-oriented text.
+// only for incidental human-oriented text. Script execution output carries
+// task/span attribution when zuru knows it.
 func Log(args ...any) { panic("minigo intrinsic") }
 
 // Env reads an environment variable.
