@@ -10,12 +10,11 @@ use this reference for the non-obvious parts.
 Query the actual binary first:
 
 ```sh
-zuru help
-zuru version
+zuru --help
+zuru --version
 ```
 
-Current builds may treat `--help`, `-h`, and `--version` as unknown commands.
-Use the subcommands `help` and `version` instead.
+The canonical subcommands `zuru help` and `zuru version` are also accepted.
 
 Typical operations:
 
@@ -136,18 +135,19 @@ The child zuru JSONL appears to the parent as command output text. It can be
 decoded in a second pass, but nested events are not forwarded into the parent
 stream as first-class spans.
 
-## Install/version caveats
+## Install/version provenance
 
 Check both version output and how the binary was produced before debugging:
 
 ```sh
-zuru version
+zuru --version
 ```
 
-Current source-built and `go install`-built binaries can report `zuru:"dev"`
-even when they came from different revisions. When reporting or reproducing a
-bug, record the source commit or binary hash in addition to the reported
-version.
+Module-installed binaries report the Go module version in `zuru`. Source-built
+binaries can still report `zuru:"dev"`; when VCS build metadata is available,
+`zuru_revision` and related fields identify the source checkout. If those
+fields are absent, record the source commit or binary hash when reporting or
+reproducing a bug.
 
 ## Reading output as a human
 

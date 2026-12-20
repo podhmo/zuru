@@ -205,7 +205,10 @@ zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [Task ...]
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod","dry_run":true}}'
 zuru version
+zuru --version
 zuru help
+zuru --help
+zuru -h
 ```
 
 - default Taskfile は `./Taskfile.go`。複数 file を読む場合は `-f` を繰り返す
@@ -215,7 +218,8 @@ zuru help
 - canonical な structured invocation は repeated `--task-json` とする。comma・空白・JSON array・bool/int を確実に渡す場合はこちらを使う。`args` array は declaration order、`params` object は Go parameter name に対応する。両方の同時指定、unknown/missing/duplicate param、conversion failure は usage error にする
 - Go には default argument がないため、zuru は default value や暗黙 zero value 補完をしない。required param の省略は常に usage error にする
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
-- `zuru help` / `--help` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる
+- 引数なしは usage error とし、error message は `zuru help` を案内する
+- `zuru help` / `--help` / `-h` も人間向け text を直接出すのではなく、`help` event の `data.text` に入れる。`zuru version` / `--version` は `version` event を出す
 
 `zuru list` は `task.info` event を task ごとに出す。`run` / `list` / `version` / `help` のいずれも `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。人間向け renderer は必要になった時点で JSONL を stdin に取る別 command として検討する。初期版では jq などの外部 tool に任せる。
 
@@ -259,10 +263,10 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 
 | type | 意味 | 主な `data` |
 | --- | --- | --- |
-| `run.start` | run 開始 | zuru/minigo version、argv、cwd、files、requested tasks、dry_run |
+| `run.start` | run 開始 | zuru/minigo version、zuru revision metadata、argv、cwd、files、requested tasks、dry_run |
 | `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts |
 | `help` | help 出力 | command、text |
-| `version` | version 出力 | zuru、minigo、go |
+| `version` | version 出力 | zuru、zuru revision metadata、minigo、go |
 | `error` | task context を持たない error | error object |
 | `task.info` | `list` で発見した task | name、params、doc |
 | `task.start` | task 開始 | name、args、origin (`explicit` / `dependency`) |
@@ -429,6 +433,8 @@ cancellation 時も event stream を閉じる。つまり、中断時には `tas
 ## 15. version と互換性
 
 `run.start` に zuru version、minigo version、Go version を入れる。schema version `v` は event format の versionであり、zuru binary versionとは別に管理する。
+
+zuru version は release stamping を優先し、未 stamping の `dev` binary では Go build info の module version に fallback する。`go install ...@main` のような module install では pseudo-version が取得元 revision に対応する。source checkout から build した binary で module version を持たない場合は、利用可能なら `zuru_revision` / `zuru_revision_time` / `zuru_revision_dirty` を `version` event と `run.start` に additive field として出す。
 
 `github.com/podhmo/zuru/task` は type checking と editor support のための facade である。実行時には zuru binary に内蔵された host intrinsic が使われる。このため Taskfile 側 module が require する zuru versionと、実行した zuru binary versionがずれ得る。初期版では `run.start` に binary versionを出し、`zuru doctor` 相当の診断は後続課題とする。
 

@@ -33,9 +33,8 @@ zuru doctor
 
 `zuru init` writes a minimal `Taskfile.go`. `zuru list` discovers tasks without
 executing package initialization; `zuru run` executes `Default` when no task is
-named. Operational output is JSON Lines on stdout, including help text. If
-`--help` or `-h` does not work in the binary being used, use the `help`
-subcommand instead.
+named. Operational output is JSON Lines on stdout, including help text. Use
+`zuru --help` (or `-h`) for command discovery.
 
 For editor and type-check support, the Taskfile's module must require
 `github.com/podhmo/zuru`. Runtime execution can work module-less because zuru

@@ -1599,6 +1599,62 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 	}
 }
 
+func TestConventionalHelpAndVersionFlags(t *testing.T) {
+	for _, arg := range []string{"--help", "-h"} {
+		code, events := runCLI(t, arg)
+		if code != 0 {
+			t.Fatalf("%s exit code = %d", arg, code)
+		}
+		if got := len(eventsOfType(events, "help")); got != 1 {
+			t.Fatalf("%s help events = %d", arg, got)
+		}
+	}
+
+	code, events := runCLI(t, "--version")
+	if code != 0 {
+		t.Fatalf("--version exit code = %d", code)
+	}
+	versions := eventsOfType(events, "version")
+	if len(versions) != 1 || versions[0].Data["zuru"] == "" {
+		t.Fatalf("version event mismatch: %#v", events)
+	}
+}
+
+func TestNoArgsUsageErrorPointsToHelp(t *testing.T) {
+	code, events := runCLI(t)
+	if code != 2 {
+		t.Fatalf("no-args exit code = %d, want 2", code)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 {
+		t.Fatalf("error events = %#v", errs)
+	}
+	errObj := errs[0].Data["error"].(map[string]any)
+	if errObj["kind"] != "usage" || !strings.Contains(errObj["message"].(string), "zuru --help") {
+		t.Fatalf("no-args error mismatch: %#v", errObj)
+	}
+}
+
+func TestResolveZuruVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		stamped       string
+		moduleVersion string
+		want          string
+	}{
+		{name: "stamped release", stamped: "v0.2.0", moduleVersion: "v0.0.0-20261220000000-abcdefabcdef", want: "v0.2.0"},
+		{name: "module install", stamped: "dev", moduleVersion: "v0.0.0-20261220000000-abcdefabcdef", want: "v0.0.0-20261220000000-abcdefabcdef"},
+		{name: "local build", stamped: "dev", moduleVersion: "(devel)", want: "dev"},
+		{name: "no build info", stamped: "dev", moduleVersion: "", want: "dev"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveZuruVersion(tc.stamped, tc.moduleVersion); got != tc.want {
+				t.Fatalf("resolveZuruVersion() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestEffectTraceModeAndDefaultSuppression(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
