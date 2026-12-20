@@ -625,6 +625,9 @@ func Default() { task.Deps(A, B); task.Log("final", n) }
 			t.Fatalf("setup log mismatch: %#v", ev)
 		}
 	}
+	if got := eventsOfType(events, "run.end")[0].Data["task_count"]; got != float64(4) {
+		t.Fatalf("task_count = %#v, want 4", got)
+	}
 	var setupSpan string
 	for _, ev := range starts {
 		if ev.Data["name"] == "Setup" {

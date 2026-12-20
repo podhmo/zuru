@@ -107,15 +107,12 @@ working directory, environment-relevant behavior, and parallelism.
 | dry-run branch differs from real run | `task.Output` is empty in dry-run | use record/replay for output-dependent branches |
 | dry-run fails at `os.Create` | returned-handle APIs are conservative unsupported | use `os.WriteFile` when possible |
 | raw text appears on stderr | external process or host-internal output boundary | inspect third-party/runtime behavior and report a zuru bug if script output bypassed capture |
-| `task_count` looks too small | current field counts explicit top-level tasks, not dependencies | count `task.start` events if needed and treat semantics as unresolved |
 
 ## Known sharp edges as of 2026-12-20
 
 These are not desired permanent semantics. Do not enshrine them in Taskfiles as
 correct behavior:
 
-- `run.end.task_count` currently counts explicit top-level tasks rather than all
-  dependency invocations.
 - positional, JSON args, and named params are not normalized into one identical
   `task.start.data.args` representation.
 

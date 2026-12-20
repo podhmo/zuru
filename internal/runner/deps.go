@@ -199,6 +199,9 @@ func (r *Runner) serialDeps(v runtime.VMCaller, args []runtime.Value) (runtime.V
 
 func (r *Runner) callDependency(v runtime.VMCaller, inv invocation, fn runtime.Value, args []runtime.Value) (runtime.Value, error) {
 	start := time.Now()
+	r.mu.Lock()
+	r.runCount++
+	r.mu.Unlock()
 	r.emitter.EmitContext("task.start", inv.spanID, inv.parent, inv.task, map[string]any{
 		"name":   inv.task,
 		"args":   dependencyArgs(args),
