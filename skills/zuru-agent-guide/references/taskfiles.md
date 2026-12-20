@@ -1,40 +1,15 @@
 # Writing Taskfiles
 
-This is the writer-side reference. It is intentionally transitional: the
-long-term source of API facts should be pkg.go.dev and `go doc
-github.com/podhmo/zuru/task`. Until that path is sufficient for a bare-binary
-user, keep the operational explanations here.
+Operational writer-side notes. API signatures and detailed API semantics live in
+`go doc github.com/podhmo/zuru/task` / pkg.go.dev; do not treat this file as a
+second API reference.
 
-## Task shape contract
+## Task shape
 
-A task is an exported top-level function in an explicitly loaded Taskfile.
-
-Valid result forms:
-
-```go
-func Build()
-func Build() error
-```
-
-Valid parameter types:
-
-```go
-func Deploy(env string)
-func Deploy(env string, dryRun bool, replicas int)
-func Files(paths []string)
-func Tags(tags ...string) // only as the final parameter
-```
-
-Not tasks:
-
-- unexported functions
-- methods
-- generic functions
-- functions with unsupported parameter types
-- functions returning values other than a single `error`
-
-Unsupported exported functions are silently omitted from `zuru list`. When a
-function you expected is missing, first compare its shape with this contract.
+The `task` package documentation defines the valid task shape. If an exported
+function is missing from `zuru list`, first compare it with that contract.
+Remember that methods, generic functions, unsupported parameter types, and
+non-`error` result values are not tasks.
 
 Use a doc comment whose first line is the operation summary:
 
@@ -42,6 +17,10 @@ Use a doc comment whose first line is the operation summary:
 // Build compiles the binary.
 func Build() error { ... }
 ```
+
+The declarations in `github.com/podhmo/zuru/task` are compile-time stubs for
+editors and Go tooling. zuru replaces them with host intrinsics at runtime;
+compiled Taskfiles must not execute them directly.
 
 ## Dependency composition
 
@@ -51,7 +30,7 @@ functions directly when you want dedup, graph events, or parallel execution.
 ```go
 // Default runs the standard pipeline.
 func Default() error {
-    task.Deps(Lint, Build)          // parallel
+    task.Deps(Lint, Build)           // parallel
     task.SerialDeps(Package, Verify) // ordered
     return nil
 }
@@ -71,15 +50,10 @@ func All() error {
 }
 ```
 
-Meaning:
-
-- `task.Deps(...)`: schedule dependencies in parallel
-- `task.SerialDeps(...)`: run dependencies in order
-- `task.F(fn, args...)`: dependency invocation with arguments
-
-Duplicate dependency invocations are deduplicated. Cycles are errors, but the
-current diagnostic can be verbose; read the innermost `dependency cycle at
-<name>` first.
+Direct calls are still acceptable for small helper functions that are not
+tasks. Dependency deduplication, cycle errors, and failure behavior are part of
+the `Deps` / `SerialDeps` API documentation. When a cycle diagnostic is
+verbose, read the innermost `dependency cycle at <name>` first.
 
 ## Arguments and invocation shape
 
@@ -103,7 +77,8 @@ zuru run 'Deploy:prod,true,3'
 ```
 
 Use JSON instead when values contain commas, whitespace, empty strings, or when
-type fidelity matters in downstream event analysis.
+type fidelity matters. `[]string` parameters require JSON invocation; variadic
+`...string` accepts trailing positional values.
 
 ## Imports and helper functions
 
@@ -121,41 +96,10 @@ zuru run -f Taskfile.go -f task_helpers.go Build
 Files in one invocation must be in the same directory and package. `zuru list`
 uses static discovery and does not prove that runtime references resolve.
 
-## Public `task` API quick reference
-
-Exact signatures come from `go doc github.com/podhmo/zuru/task`. Use this table
-to choose the right API, not as a replacement for the package documentation.
-
-| API | Use when |
-| --- | --- |
-| `Deps` / `SerialDeps` | task composition should be visible to the scheduler |
-| `F` | a dependency needs arguments |
-| `Run` | execute one program directly and stream output |
-| `Sh` | shell expansion, redirection, pipelines, or `&&` are required |
-| `RunIn` | the subprocess needs a different working directory |
-| `Output` | stdout is needed as a value for control flow |
-| `Target` | explicit mtime-based up-to-date checking is enough |
-| `Log` | emit a semantic task-attributed log event |
-| `Env` | read an environment variable as task input |
-
-Do not call task functions directly merely because they are Go functions when
-you need scheduler behavior:
-
-```go
-// Usually wrong inside a composed pipeline:
-Lint()
-Build()
-
-// Usually right:
-task.Deps(Lint, Build)
-```
-
-Direct calls are still acceptable for small helper functions that are not tasks.
-
 ## Output and logging in Taskfiles
 
-Use `task.Log` for semantic progress/facts that an agent should attribute to a
-task:
+Use `task.Log` for semantic progress/facts that an agent should consume as a
+structured message:
 
 ```go
 task.Log("artifact", path)
@@ -165,10 +109,3 @@ Use `fmt.Println` only for incidental human-ish output. It becomes
 `script.output`; writes from the script execution surface carry task/span
 attribution, including parallel dependencies. Choose `task.Log` when the
 message itself is semantic structured data, not merely for attribution.
-
-## Taskfile compile-time role
-
-`github.com/podhmo/zuru/task` declarations are stubs. They exist so editors and
-Go tooling can type-check the file. zuru replaces them with host intrinsics at
-runtime. Do not compile a Taskfile into an application and expect those
-functions to execute subprocesses or dependencies.
