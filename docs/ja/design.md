@@ -318,7 +318,7 @@ event を JSON object にできても、並列実行時に「どの task が出�
 - `task.start` / `task.end` / `cmd.*` / `dep.edge` は scheduler と observed command が span を作るので正確に attribution できる
 - `task.Log` は intrinsic 呼び出し時に実行中 task を識別できる API として設計し、task attribution を保証する
 - `fmt.Println` や direct `os.Stdout` / `os.Stderr` write は、minigo v0.1.0 の output boundary が caller task context を writer に渡さないため、現行 implementation では並列 task 内では run-level event として扱う。`task` / `span_id` が付かないのは upstream API がない間の interim limitation であり、parallel output observability 上は重要な欠損だが、upstream API shape を zuru 側から確定済み requirement として押し付けるものではない
-- builtin `print` / `println` は minigo v0.1.0 が host process stderr へ直接書くため、zuru の emitter に入らない。process-wide stderr capture は attribution を壊すので通常実装にしない。upstream の扱いは [minigo#1566](https://github.com/podhmo/minigo/issues/1566) を追う
+- builtin `print` / `println` は minigo の engine configured output に届くため `script.output` に capture される。ただし upstream API は単一 writer なので stream は stdout 側に集約され、caller task attribution は [minigo#1568](https://github.com/podhmo/minigo/issues/1568) 未解決のまま付かない
 - 単一 task しか実行していない場合でも、推測による attribution は行わない。interim では structured logging が必要な script は `task.Log` を使う
 - task-aware output context は parallel execution を embed する minigo consumer に一般化し得る observability 観点なので、zuru の use case を [minigo#1568](https://github.com/podhmo/minigo/issues/1568) に説明する。導入された場合は schema 変更不要で `span_id` / `task` を追加する
 
@@ -326,7 +326,7 @@ event を JSON object にできても、並列実行時に「どの task が出�
 
 「出力を全部 JSONL にする」を実現する上で最重要なのは、script が zuru の emitter を bypass しないことである。example では `fmt.Println` と `os.Stdout` 経由の write は runner の stdout writer に向くが、それは生テキスト stream であり、event 化されていない。さらに `os.Stderr` は real file のままで、direct write や `cmd.Stderr = os.Stderr` を持つ子 process は host process の stderr に直通する。zuru では stdout/stderr の両方を初期要件として emitter に集約する。
 
-実装方針は次の順とする。minigo v0.1.0 にはすでに `os.Stdout` を engine configured output に向ける facade があるため、stdout の byte stream は `minigo.WithOutput` に渡す writer で capture できる。stderr には同等の abstraction がないため、zuru 側で補う。builtin `print` / `println` だけは script-visible binding を通らず、minigo v0.1.0 では zuru 側で capture できない。
+実装方針は次の順とする。minigo にはすでに `os.Stdout` を engine configured output に向ける facade があるため、stdout の byte stream は `minigo.WithOutput` に渡す writer で capture できる。builtin `print` / `println` も同じ upstream contract に従ってこの writer に届く。stderr には同等の abstraction がないため、zuru 側で補う。
 
 1. `fmt` / direct `os.Stdout` write は `minigo.WithOutput` に渡す JSONL event writer に集約する
 2. interpreted `os` package の `Stderr` symbol を、同様の event writer に forward する facade に差し替える
@@ -343,7 +343,7 @@ file mutation には central hook がない。初期 zuru は upstream API が�
 保証範囲は次の通り。
 
 - `task.*` helper が起動する subprocess: 保証する
-- script output (`fmt.Println`、direct `os.Stdout` / `os.Stderr` write): 保証対象として実装する。ただし builtin `print` / `println` は minigo v0.1.0 の upstream bug/limitation として保証外にする
+- script output (`fmt.Println`、direct `os.Stdout` / `os.Stderr` write、builtin `print` / `println`): 保証対象として実装する。ただし builtin `print` / `println` は upstream の単一 output writer 経由なので stream は stdout に集約する
 - interpreted `os/exec` 経由の subprocess: 保証対象として実装する
 - script が capture だけして外部に出さない data: external output ではないので通常は event 化しない
 - minigo binding を経ない host 側の内部 debug output: 出さない。出た場合は bug
@@ -469,7 +469,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 
 ## 18. 初期の実装リスク
 
-- builtin `print` / `println` は host process stderr 直通で、zuru の `os.Stderr` facade では capture できない。upstream で engine-controlled output にならない場合、zuru の output contract に例外として残る。
+- builtin `print` / `println` は capture できるが、upstream の output contract が単一 writer なので stdout/stderr の stream 区別を復元できない。正確な stderr 分類が必要になった場合は upstream output API の metadata 拡張を検討する。
 - `os.Stderr` facade の初期対応 surface は basic write と command wiring に限定する。`*os.File` を強く期待する operation では衝突する可能性がある。衝突した場合は zuru 内に複雑な例外処理を増やさず、minigo への upstream change を検討する。
 - `exec.Cmd` 互換 proxy は public field と method surface が広い。初期版は task runner で使われる主要 surface (`Run`, `Start`, `Wait`, `Output`, `CombinedOutput`, `Dir`, `Env`, `Stdout`, `Stderr`, `Stdin`) に限定し、未対応 member は silent fallback せず error にする。
 - minigo の host value reflection で不足が見つかった場合、zuru 内に複雑な workaround を置かず、minigo upstream の課題として分離する。

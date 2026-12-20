@@ -305,6 +305,37 @@ func Default() error {
 	}
 }
 
+func TestBuiltinPrintOutputIsCaptured(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default prints with the predeclared builtins.
+func Default() {
+    print("builtin-print")
+    println("builtin-println")
+}
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	outputs := eventsOfType(events, "script.output")
+	if len(outputs) != 2 {
+		t.Fatalf("script.output count = %d: %#v", len(outputs), outputs)
+	}
+	if outputs[0].Data["text"] != "builtin-print" || outputs[1].Data["text"] != "builtin-println\n" {
+		t.Fatalf("builtin script.output mismatch: %#v", outputs)
+	}
+	for _, ev := range outputs {
+		if ev.Data["stream"] != "stdout" {
+			t.Fatalf("builtin output stream mismatch: %#v", ev)
+		}
+	}
+}
+
 func TestDependencyScriptOutputHasNoTaskAttribution(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
