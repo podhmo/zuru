@@ -226,12 +226,8 @@ func (r *Runner) callDependency(v runtime.VMCaller, inv invocation, fn runtime.V
 	return res, err
 }
 
-func dependencyArgs(args []runtime.Value) []string {
-	out := make([]string, len(args))
-	for i, a := range args {
-		out[i] = strOf(a)
-	}
-	return out
+func dependencyArgs(args []runtime.Value) []any {
+	return eventArgs(args)
 }
 
 func (r *Runner) emitDepEdge(parentSpan, parentTask, dep, key, mode string) {

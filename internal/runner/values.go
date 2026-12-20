@@ -55,6 +55,51 @@ func strOf(v runtime.Value) string {
 	}
 }
 
+func eventValue(v runtime.Value) any {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case *runtime.Named:
+		return eventValue(x.V)
+	case *runtime.UConst:
+		if nv, err := runtime.UConstNative(x); err == nil {
+			return eventValue(nv)
+		}
+		return strOf(x)
+	case string, bool, int, int64, float64:
+		return x
+	case *runtime.GoValue:
+		if nested, ok := x.V.(runtime.Value); ok {
+			return eventValue(nested)
+		}
+		return x.V
+	case *runtime.Slice:
+		out := make([]any, 0, x.Len())
+		for i := int64(0); i < x.Len(); i++ {
+			var elem runtime.Value
+			if x.Virtual() {
+				elem = x.Zero
+			} else {
+				elem = x.Elems[int(i)]
+			}
+			out = append(out, eventValue(elem))
+		}
+		return out
+	case runtime.Nil, *runtime.TypedNil, *runtime.IfaceNil:
+		return nil
+	default:
+		return strOf(v)
+	}
+}
+
+func eventArgs(args []runtime.Value) []any {
+	out := make([]any, 0, len(args))
+	for _, arg := range args {
+		out = append(out, eventValue(arg))
+	}
+	return out
+}
+
 func formatSlice(s *runtime.Slice) string {
 	var out strings.Builder
 	out.WriteByte('[')

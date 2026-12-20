@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -751,10 +752,10 @@ package main
 import "github.com/podhmo/zuru/task"
 
 // Setup prepares with args.
-func Setup(env string) { task.Log("setup", env) }
+func Setup(env string, replicas int) { task.Log("setup", env, replicas) }
 
 // Default runs graph.
-func Default() { task.Deps(task.F(Setup, "prod"), task.F(Setup, "prod"), task.F(Setup, "dev")) }
+func Default() { task.Deps(task.F(Setup, "prod", 1), task.F(Setup, "prod", 1), task.F(Setup, "dev", 2)) }
 `,
 	})
 	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
@@ -773,6 +774,15 @@ func Default() { task.Deps(task.F(Setup, "prod"), task.F(Setup, "prod"), task.F(
 	}
 	if got := len(eventsOfType(events, "task.skip")); got != 1 {
 		t.Fatalf("task.skip count = %d, want 1", got)
+	}
+	var prodStart *testEvent
+	for i := range starts {
+		if starts[i].Data["name"] == "Setup" && reflect.DeepEqual(starts[i].Data["args"], []any{"prod", float64(1)}) {
+			prodStart = &starts[i]
+		}
+	}
+	if prodStart == nil {
+		t.Fatalf("canonical dependency args missing: %#v", starts)
 	}
 
 	dir = writeFixture(t, map[string]string{
@@ -1256,6 +1266,52 @@ func Names(xs []string) { task.Log(strings.Join(xs, ",")) }
 			t.Fatalf("params log mismatch: %#v", logs)
 		}
 	})
+}
+
+func TestTaskStartArgsUseCanonicalTypedRepresentation(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Deploy deploys with typed scalar args.
+func Deploy(env string, replicas int, dry bool) {}
+
+// Join joins variadic strings.
+func Join(parts ...string) {}
+
+// Names accepts a string slice.
+func Names(xs []string) {}
+`,
+	})
+	for _, tc := range []struct {
+		name string
+		args []string
+		want []any
+	}{
+		{name: "positional scalars", args: []string{"Deploy:prod,3,true"}, want: []any{"prod", float64(3), true}},
+		{name: "json ordered scalars", args: []string{"--task-json", `{"name":"Deploy","args":["prod",3,true]}`}, want: []any{"prod", float64(3), true}},
+		{name: "json named scalars", args: []string{"--task-json", `{"name":"Deploy","params":{"dry":true,"replicas":3,"env":"prod"}}`}, want: []any{"prod", float64(3), true}},
+		{name: "positional variadic", args: []string{"Join:a,b"}, want: []any{"a", "b"}},
+		{name: "json ordered variadic", args: []string{"--task-json", `{"name":"Join","args":["a","b"]}`}, want: []any{"a", "b"}},
+		{name: "json named variadic", args: []string{"--task-json", `{"name":"Join","params":{"parts":["a","b"]}}`}, want: []any{"a", "b"}},
+		{name: "json string slice", args: []string{"--task-json", `{"name":"Names","args":[["a","b"]]}`}, want: []any{[]any{"a", "b"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"run", "-f", filepath.Join(dir, "Taskfile.go")}, tc.args...)
+			code, events := runCLI(t, args...)
+			if code != 0 {
+				t.Fatalf("exit code = %d: %#v", code, events)
+			}
+			starts := eventsOfType(events, "task.start")
+			if len(starts) != 1 {
+				t.Fatalf("task.start count = %d: %#v", len(starts), starts)
+			}
+			if got := starts[0].Data["args"]; !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("task.start args = %#v, want %#v", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestTypedTaskArgUsageErrors(t *testing.T) {
