@@ -5,7 +5,9 @@
 // from compiled Go panics.
 package task
 
-// Deps runs dependency tasks once, in parallel.
+// Deps runs dependency tasks once, in parallel. When one dependency fails,
+// dependencies that already started are still awaited before the first failure
+// propagates to the caller.
 func Deps(deps ...any) { panic("minigo intrinsic") }
 
 // SerialDeps runs dependency tasks once, in order on the calling goroutine.
