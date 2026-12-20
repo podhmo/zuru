@@ -106,8 +106,8 @@ describe the operation, not implementation noise.
    shell syntax. Direct commands avoid shell quoting bugs and are easier to
    audit, although zuru cancels ordinary shell process groups promptly.
 5. **Use `task.Log` for semantic machine-readable messages.** Ordinary
-   `fmt.Println` and direct stdio writes become run-level `script.output` and
-   may lack task attribution during parallel execution.
+   `fmt.Println` and direct stdio writes become `script.output`; attribution is
+   not a reason to prefer one over the other.
 6. **Use `--task-json` for machine-generated invocation.** Positional
    `Task:arg1,arg2` is convenient for simple strings, but JSON is the canonical
    form for commas, whitespace, booleans, integers, arrays, and named params.
