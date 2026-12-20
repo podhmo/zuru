@@ -231,12 +231,14 @@ zuru -h
 | code | 意味 |
 | ---: | --- |
 | 0 | 成功 |
-| 1 | Taskfile load、task execution、dependency、command、effect、replay の失敗 |
+| 1 | Taskfile load、task execution、dependency、command、effect、replay、script `os.Exit` の失敗 |
 | 2 | CLI usage error。unknown/missing/duplicate task argument と argument conversion failure を含む |
 | 3 | zuru internal error / invariant violation |
 | 130 | SIGINT などによる cancellation |
 
 usage error でも stdout に `error` event と `run.end` event を出した上で 2 を返す。panic 相当の internal error は可能な限り `error` event に変換するが、runtime panic まで保証対象にはしない。cancellation の分類は minigo v0.1.0 の error が `context.Canceled` を wrap しないため、返された error だけでなく runner が渡した context と signal state を見て行う。
+
+script 内の `os.Exit(code)` が要求した code は zuru process の exit status に伝播しない。任意 code は `usage` (2)、internal error (3)、cancellation (130) と衝突し得るため、zuru の exit status は runner 側の broad category に固定する。`os.Exit` は task が正常 return する前の interpreter process termination request なので、code 0 を含めて `kind:"exit"` の task failure に正規化し、要求された code は error object の `requested_exit_code` に入れる。`run.end.exit_code` はあくまで zuru process 自身の exit status であり、1 になる。
 
 ## 9. JSONL event stream
 
@@ -307,7 +309,7 @@ runtime trap の場合は `trap_code` を追加する。
 {"kind":"trap","message":"runtime trap: undefined: helper","trap_code":"MG-UNDEF"}
 ```
 
-`kind` の初期値は `usage`、`load`、`trap`、`panic`、`task`、`dependency`、`command`、`effect`、`replay`、`cancelled`、`internal`。Go の concrete error type は安定 API にしない。agent は `kind`、必要に応じて `trap_code` と lifecycle status を見て分岐し、`message` は表示用として扱う。task が return した non-nil error は `task`、unrecovered script panic は `panic`、minigo の `*runtime.Trap` は `trap` にする。
+`kind` の初期値は `usage`、`load`、`trap`、`panic`、`task`、`dependency`、`command`、`effect`、`replay`、`cancelled`、`exit`、`internal`。Go の concrete error type は安定 API にしない。agent は `kind`、必要に応じて `trap_code` と lifecycle status を見て分岐し、`message` は表示用として扱う。task が return した non-nil error は `task`、unrecovered script panic は `panic`、minigo の `*runtime.Trap` は `trap` にする。script が `os.Exit` を呼んだ場合は `exit` にし、`requested_exit_code` を optional field として追加する。dependency 経由で伝播した場合の run-level kind は `dependency` を優先するが、error chain が `os.Exit` に由来するなら同じく `requested_exit_code` を保持する。
 
 ### 9.4 output chunking
 
@@ -380,6 +382,8 @@ dependency model は example を継続する。
 3. `Deps` 内では既に開始した dependency はすべて完了まで wait し、最初の error を drain 後に caller に返す。成功した sibling は成功として `task.end` / `cmd.end` を閉じ、複数 failure がある場合は completion race ではなく dependency argument 順の先頭 error を返す
 4. sibling dependency が終了しない限り run も終了しない。長時間 task を失敗時に即停止する fail-fast cancellation は初期 default にしない。subprocess tree cancellation は signal handling に使えるが、task-local error attribution を壊さず interpreter goroutine を中断する upstream API が別途必要である
 5. cancellation による強制停止は signal handling と `context.Context` で行う
+
+例外として、script 内の `os.Exit` は通常の task failure ではなく interpreter process termination request である。minigo の process semantics に従って defer を実行せず、sibling script goroutine を終了させる。そのため graceful drain は `os.Exit` より前に host command へ入っていた subprocess lifecycle を観測できる範囲に限られ、尚未開始だった sibling task や command の開始を保証しない。zuru は causal な `os.Exit` を `kind:"exit"` として attribution し、victim sibling を causal task と混同しない。composable な失敗には `os.Exit` ではなく error return を使う。
 
 mage や go-task のような高度な scheduling、retry、conditional execution は初期 scope に入れない。event schema に graph edge を出すので、agent が失敗箇所と並列関係を復元できることを優先する。
 
