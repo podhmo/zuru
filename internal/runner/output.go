@@ -5,6 +5,7 @@ import (
 	"os"
 	"reflect"
 
+	"github.com/podhmo/minigo/runtime"
 	"github.com/podhmo/zuru/internal/events"
 )
 
@@ -12,17 +13,32 @@ import (
 // keeps the *os.File API shape while routing byte writes into JSONL events.
 type outputFacade struct {
 	*os.File
-	emitter *events.Emitter
-	stream  string
+	emitter     *events.Emitter
+	stream      string
+	taskContext func(*runtime.Task) (spanID, parentSpanID, task string)
 }
 
-func newOutputFacade(file *os.File, emitter *events.Emitter, stream string) *outputFacade {
-	return &outputFacade{File: file, emitter: emitter, stream: stream}
+func newOutputFacade(file *os.File, emitter *events.Emitter, stream string, taskContext func(*runtime.Task) (string, string, string)) *outputFacade {
+	return &outputFacade{File: file, emitter: emitter, stream: stream, taskContext: taskContext}
 }
 
 func (w *outputFacade) Write(p []byte) (int, error) {
 	if len(p) != 0 {
 		w.emitter.Emit("script.output", map[string]any{"stream": w.stream, "text": string(p)})
+	}
+	return len(p), nil
+}
+
+// WriteTask implements minigo's optional task-aware output writer surface.
+func (w *outputFacade) WriteTask(task *runtime.Task, p []byte) (int, error) {
+	if len(p) != 0 {
+		data := map[string]any{"stream": w.stream, "text": string(p)}
+		if w.taskContext != nil {
+			spanID, parentSpanID, taskName := w.taskContext(task)
+			w.emitter.EmitContext("script.output", spanID, parentSpanID, taskName, data)
+		} else {
+			w.emitter.Emit("script.output", data)
+		}
 	}
 	return len(p), nil
 }

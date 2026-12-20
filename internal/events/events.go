@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/podhmo/minigo/runtime"
 )
 
 const SchemaVersion = 1
@@ -123,17 +125,33 @@ func newRunID() string {
 	return "run-" + hex.EncodeToString(b[:])
 }
 
-// Writer converts a byte stream into events. It intentionally has no task
-// attribution: minigo's output boundary does not carry caller context.
+// Writer converts a byte stream into events. When minigo can supply the
+// calling script task, TaskContext resolves it to zuru's invocation context.
 type Writer struct {
-	Emitter *Emitter
-	Stream  string
+	Emitter     *Emitter
+	Stream      string
+	TaskContext func(*runtime.Task) (spanID, parentSpanID, task string)
 }
 
 func (w Writer) Write(p []byte) (int, error) {
+	return w.write(p, nil, false)
+}
+
+// WriteTask implements minigo's optional task-aware output writer surface.
+func (w Writer) WriteTask(task *runtime.Task, p []byte) (int, error) {
+	return w.write(p, task, true)
+}
+
+func (w Writer) write(p []byte, task *runtime.Task, useTask bool) (int, error) {
 	text := string(p)
 	if text != "" {
-		w.Emitter.Emit("script.output", map[string]any{"stream": w.Stream, "text": text})
+		data := map[string]any{"stream": w.Stream, "text": text}
+		if useTask && w.TaskContext != nil {
+			spanID, parentSpanID, taskName := w.TaskContext(task)
+			w.Emitter.EmitContext("script.output", spanID, parentSpanID, taskName, data)
+		} else {
+			w.Emitter.Emit("script.output", data)
+		}
 	}
 	return len(p), nil
 }
