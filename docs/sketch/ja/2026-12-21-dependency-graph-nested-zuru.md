@@ -100,7 +100,7 @@ root graph は 8 nodes / 11 edges だった。内訳は従来の 7 nodes / 9 dep
 
 parent/child は別 process であり、dependency key に使われる function address は両方で同じ値になり得る。そのため converter は internal node identity に `run_id` も含める。これは display には出さないが、別 run の node が衝突して graph が繋がらないことを防ぐ。
 
-d2 では次の nested path 形式で container を作れた。
+d2 では次の nested path 形式で container を作れた。child container の中でさらに recursive zuru subprocess が観測された場合も、同じ規則で `run1.run2` のような孫 container を作れる。
 
 ```d2
 run1: "worker/Taskfile.go"
@@ -133,5 +133,5 @@ in-process dependency graph は dry-run で観測できるが、recursive zuru g
 ## 残っていること
 
 - 正式化する場合、direct argv heuristic のままにするか、zuru delegation metadata / output reconstruction contract を schema に入れるかが未決。open question `dependency-graph-product-surface` に統合した。
-- `task.Sh` 経由、wrapper 経由、複数 nested zuru、nested zuru のさらに深い孫 graph は未検証である。
+- `task.Sh` 経由、wrapper 経由、複数 nested zuru の並行起動は未検証である。孫 zuru は unit test で nested container へ再帰的に接続できることを確認したが、intermediate child を `--dry-run` で実行するとその先の subprocess は skip され、graph はそこで打ち切られる。
 - graph には task 名、引数、command argv が入る。secret を argv や task arg に直接入れた場合は graph artifact にも出るため、利用者は入力と同じ sensitivity で扱う必要がある。`events.jsonl` と `command-trace.jsonl` は command output を含み得るため、experiment harness ではどちらも `0600` で保存する。

@@ -160,3 +160,47 @@ func TestParseGraphMarksNestedZuruCommandPlannedInDryRun(t *testing.T) {
 	}
 	t.Fatalf("planned edge not found: %#v", g.Edges)
 }
+
+func TestParseGraphConnectsGrandchildZuruSubprocess(t *testing.T) {
+	grandchildLines := []string{
+		`{"type":"task.start","run_id":"grandchild","span_id":"g1","data":{"name":"GrandDefault","args":[],"origin":"explicit"}}`,
+	}
+	childLines := []string{
+		`{"type":"task.start","run_id":"child","span_id":"c1","data":{"name":"WorkerDefault","args":[],"origin":"explicit"}}`,
+		`{"type":"dep.edge","run_id":"child","parent_span_id":"c1","data":{"parent_task":"WorkerDefault","dependency_task":"WorkerBuild","mode":"parallel","key":"ck1","args":[]}}`,
+		`{"type":"task.start","run_id":"child","span_id":"c2","parent_span_id":"c1","data":{"name":"WorkerBuild","args":[],"origin":"dependency","key":"ck1"}}`,
+		`{"type":"cmd.start","run_id":"child","span_id":"ccmd1","parent_span_id":"c2","data":{"argv":["zuru","run","--dry-run","-f","grandchild/Taskfile.go","GrandDefault"],"dir":"worker"}}`,
+	}
+	for _, line := range grandchildLines {
+		text, _ := json.Marshal(line)
+		childLines = append(childLines, fmt.Sprintf(`{"type":"cmd.stdout","run_id":"child","span_id":"ccmd1","parent_span_id":"c2","data":{"stream":"stdout","text":%s}}`, text))
+	}
+
+	var raw strings.Builder
+	raw.WriteString(`{"type":"task.start","run_id":"parent","span_id":"p1","data":{"name":"Default","args":[],"origin":"explicit"}}` + "\n")
+	raw.WriteString(`{"type":"cmd.start","run_id":"parent","span_id":"cmd1","parent_span_id":"p1","data":{"argv":["zuru","run","-f","worker/Taskfile.go","WorkerDefault"],"dir":"."}}` + "\n")
+	for _, line := range childLines {
+		text, _ := json.Marshal(line)
+		fmt.Fprintf(&raw, `{"type":"cmd.stdout","run_id":"parent","span_id":"cmd1","parent_span_id":"p1","data":{"stream":"stdout","text":%s}}`+"\n", text)
+	}
+
+	g, err := parseGraph([]byte(raw.String()))
+	if err != nil {
+		t.Fatalf("parseGraph: %v", err)
+	}
+	if len(g.Children) != 1 {
+		t.Fatalf("child count = %d, want 1", len(g.Children))
+	}
+	child := g.Children[0]
+	if len(child.Graph.Children) != 1 {
+		t.Fatalf("grandchild count = %d, want 1", len(child.Graph.Children))
+	}
+	grandchild := child.Graph.Children[0]
+	if grandchild.Label != "worker/grandchild/Taskfile.go" {
+		t.Fatalf("grandchild label = %q", grandchild.Label)
+	}
+	rendered := renderD2(g)
+	if !strings.Contains(rendered, `run1.run2: "worker/grandchild/Taskfile.go"`) {
+		t.Fatalf("renderD2 missing nested grandchild container:\n%s", rendered)
+	}
+}
