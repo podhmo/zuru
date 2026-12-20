@@ -1,0 +1,132 @@
+# Events, record/replay, and troubleshooting
+
+This is the consumer-side reference for agents and the failure-triage reference
+for humans using zuru through an agent.
+
+## Consume stdout as JSONL
+
+Every operational line on stdout is one JSON object. Treat `run.end` as the
+terminal status:
+
+```sh
+zuru run Build > events.jsonl
+jq -r 'select(.type=="run.end") | .data.status + " exit=" + (.data.exit_code|tostring)' events.jsonl
+```
+
+Useful fields:
+
+| Field | Use |
+| --- | --- |
+| `type` | event kind such as `task.start`, `cmd.stdout`, `error`, `run.end` |
+| `seq` | total ordering of emitted events in this process |
+| `run_id` | correlation within one zuru process |
+| `span_id` / `parent_span_id` | causal task/command structure |
+| `task` | owning task when zuru knows it |
+| `data` | type-specific payload |
+
+`seq` is emission order, not causal order. Use span fields to rebuild parent/child
+relationships. Do not infer attribution when `task` or `span_id` is absent;
+absence means zuru did not know it.
+
+Useful event types:
+
+| Type | Meaning |
+| --- | --- |
+| `run.start` / `run.end` | invocation metadata and terminal status |
+| `task.info` | discovered task from `list` |
+| `task.start` / `task.end` | task lifecycle |
+| `dep.edge` / `task.skip` | dependency graph and dedup |
+| `cmd.start` / `cmd.stdout` / `cmd.stderr` / `cmd.end` | subprocess lifecycle and output |
+| `script.output` | ordinary script stdout/stderr write |
+| `log` | semantic `task.Log` event |
+| `load.entry` / `load.package` | explicit file set and source package loading |
+| `effect.start` / `effect.end` | selected filesystem/environment effects |
+| `error` | run-level error object |
+
+## stderr is not part of the JSONL contract
+
+zuru itself writes operational output to stdout. If raw bytes appear on process
+stderr, treat them as a boundary violation or third-party/runtime output, not as
+JSONL. Current builds have one known leak: builtin `print`/`println` in a
+Taskfile can bypass zuru and write raw stderr. Do not use builtin print in
+Taskfiles.
+
+## Error classification
+
+Classify by `error.kind` before choosing a fix.
+
+| kind | Typical meaning | First action |
+| --- | --- | --- |
+| `usage` | unknown task, bad arguments, invalid CLI combination | inspect `zuru list` and invocation JSON |
+| `load` | file missing, parse/loading initialization failure | inspect `-f` file set and paths |
+| `trap` | minigo runtime reached unresolved/unsupported behavior | read trap code and innermost source location |
+| `panic` | unrecovered script panic | compare the Taskfile logic with ordinary Go |
+| `task` | task returned a non-nil error | inspect the task implementation |
+| `dependency` | dependency invocation failed or cycle detected | inspect failing dependency first, then graph shape |
+| `command` | subprocess failed or could not execute | inspect argv, cwd, exit code, stdout/stderr events |
+| `effect` | filesystem/environment effect failed or unsupported in dry-run | inspect operation/path and coverage boundary |
+| `replay` | command fixture mismatch or fixture IO failure | inspect trace fixture and invocation ordering/key |
+| `cancelled` | SIGINT/SIGTERM cancellation | inspect whether child cleanup completed |
+| `internal` | zuru invariant violation | report as a zuru bug |
+
+For long wrapped messages, read the innermost error first. Dependency and cycle
+failures can repeat outer traceback frames. When the failure is a minigo trap,
+host/source boundary question, or unsupported interpreted-Go behavior, switch
+to the `minigo-agent-guide` instead of treating zuru as the root cause.
+
+## Record and replay command traces
+
+Record real commands while executing them:
+
+```sh
+zuru run --record-commands trace.jsonl Build
+```
+
+Replay those stdout/stderr/exit-code results without executing the commands:
+
+```sh
+zuru run --replay-commands trace.jsonl Build
+```
+
+Use replay to test task composition and output-dependent control flow. Do not
+use it as a filesystem snapshot: files created by commands are not recreated.
+The fixture contains captured stdout/stderr verbatim and may contain secrets;
+review it before committing.
+
+A command absent from the fixture is a test-infrastructure failure, not a normal
+command failure. Keep the invocation close to the recorded one, including argv,
+working directory, environment-relevant behavior, and parallelism.
+
+## Common symptoms and next actions
+
+| Symptom | Likely cause | Next action |
+| --- | --- | --- |
+| `unknown command --help` | binary only supports `help` subcommand in current builds | run `zuru help` |
+| `no task "X"` | invalid task shape, wrong file set, or typo | compare with `zuru list` and task shape rules |
+| task appears in `list` but runtime says undefined helper | helper is in an unloaded sibling file | pass repeated `-f` |
+| editor cannot resolve `github.com/podhmo/zuru/task` | module does not require zuru | run `zuru doctor`; add module dependency |
+| `go test ./...` ignores Taskfile | `//go:build task` excludes it | use `-tags task` for whole-package checks |
+| dry-run branch differs from real run | `task.Output` is empty in dry-run | use record/replay for output-dependent branches |
+| dry-run fails at `os.Create` | returned-handle APIs are conservative unsupported | use `os.WriteFile` when possible |
+| `fmt.Println` lacks task attribution | current minigo output boundary limitation | use `task.Log` for semantic facts |
+| raw text appears on stderr | builtin `print`/`println` or external process boundary | remove builtin print; inspect third-party behavior |
+| `task_count` looks too small | current field counts explicit top-level tasks, not dependencies | count `task.start` events if needed and treat semantics as unresolved |
+| parallel failure leaves missing end events | known sibling lifecycle/cancellation sharp edge | report/reproduce; prefer serial composition for critical cleanup |
+
+## Known sharp edges as of 2026-12-20
+
+These are not desired permanent semantics. Do not enshrine them in Taskfiles as
+correct behavior:
+
+- SIGINT cancellation is prompt for a direct child such as `task.Run("sleep",
+  "30")`, but shell pipelines/grandchildren can delay cancellation.
+- A parallel dependency failure can return before sibling dependency lifecycles
+  are closed and can orphan subprocesses.
+- `run.end.task_count` currently counts explicit top-level tasks rather than all
+  dependency invocations.
+- positional, JSON args, and named params are not normalized into one identical
+  `task.start.data.args` representation.
+- slices can be logged with interpreter internal formatting.
+
+The detailed exploration evidence is in
+[`docs/sketch/ja/2026-12-20-bare-binary-exploration.md`](../../../docs/sketch/ja/2026-12-20-bare-binary-exploration.md).
