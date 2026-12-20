@@ -31,8 +31,8 @@ zuru run
 zuru doctor
 ```
 
-`zuru init` writes a minimal `Taskfile.go`. `zuru list` discovers tasks without
-executing package initialization; `zuru run` executes `Default` when no task is
+`zuru init` writes a representative starter `Taskfile.go`. `zuru list`
+discovers tasks without executing package initialization; `zuru run` executes `Default` when no task is
 named. Operational output is JSON Lines on stdout, including help text. Use
 `zuru --help` (or `-h`) for command discovery.
 
@@ -45,7 +45,7 @@ the module dependency. Run `zuru doctor` before inventing editor configuration.
 
 | Use case | First action | Depth reference |
 | --- | --- | --- |
-| Write or revise a Taskfile | copy the minimal shape below, then check `zuru list` | [references/taskfiles.md](references/taskfiles.md) |
+| Write or revise a Taskfile | start from `zuru init`, then check `zuru list` | [references/taskfiles.md](references/taskfiles.md) |
 | Invoke tasks with arguments | prefer repeated `--task-json` for machine-generated calls | [references/cli-and-layout.md](references/cli-and-layout.md) |
 | Compose tasks or dependencies | use `task.Deps`, `task.SerialDeps`, and `task.F` deliberately | [references/taskfiles.md](references/taskfiles.md) |
 | Run subprocesses or capture output | choose `Run`, `Sh`, `RunIn`, or `Output` by boundary need | [references/commands-and-effects.md](references/commands-and-effects.md) |
@@ -55,73 +55,13 @@ the module dependency. Run `zuru doctor` before inventing editor configuration.
 | Test command-dependent control flow | record a real command trace, then replay the fixture | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
 | Diagnose a failure | classify usage/load/trap/task/dependency/command/effect/cancelled first | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
 
-## Minimal useful Taskfile
+## Common traps
 
-```go
-//go:build task
-
-package main
-
-import (
-    "github.com/podhmo/zuru/task"
-)
-
-// Default runs the standard pipeline.
-func Default() error {
-    task.Deps(Lint, Build)
-    return nil
-}
-
-// Lint checks the project.
-func Lint() error {
-    return task.Run("echo", "lint-ok") // use go vet ./... in a real Go project
-}
-
-// Build builds the project.
-func Build() error {
-    return task.Run("echo", "build-ok") // use go build ./... in a real Go project
-}
-
-// Deploy deploys one environment.
-func Deploy(env string, dryRun bool) error {
-    task.Log("deploy", env, "dry-run", dryRun)
-    return nil
-}
-```
-
-The first line of the doc comment appears in `zuru list`. Use comments that
-describe the operation, not implementation noise.
-
-## Core rules that prevent common mistakes
-
-1. **Tasks are exported top-level functions.** Valid parameters are currently
-   `string`, `bool`, `int`, `[]string`, and trailing `...string`; the result is
-   empty or one `error`. Invalid shapes are omitted rather than warned about.
-2. **The working directory is the Taskfile directory.** Relative paths in
-   commands and file operations are anchored there, not necessarily to the
-   caller's shell directory.
-3. **`task` functions are zuru intrinsics.** Their Go declarations are stubs
-   for tooling and panic if compiled and executed outside zuru.
-4. **Use `task.Run` when no shell feature is needed.** Use `task.Sh` only for
-   shell syntax. Direct commands avoid shell quoting bugs and are easier to
-   audit, although zuru cancels ordinary shell process groups promptly.
-5. **Use `task.Log` for semantic machine-readable messages.** Ordinary
-   `fmt.Println` and direct stdio writes become `script.output`; attribution is
-   not a reason to prefer one over the other.
-6. **Use `--task-json` for machine-generated invocation.** Positional
-   `Task:arg1,arg2` is convenient for simple strings, but JSON is the canonical
-   form for commas, whitespace, booleans, integers, arrays, and named params.
-7. **A passing `list` does not prove a runnable file set.** `list` is static
-   discovery. Missing helpers in sibling files appear at runtime unless every
-   needed file is passed with repeated `-f`.
-8. **Dry-run is not a simulation of return values.** Commands and selected file
-   mutations are skipped, but control flow still runs. `task.Output` returns an
-   empty string in dry-run, so output-dependent branches can differ from real
-   execution.
-9. **Replay is not filesystem replay.** Command record/replay reproduces
-   stdout, stderr, exit codes, and captured values needed for control flow; it
-   does not recreate files written by those commands.
-10. **Taskfiles are trusted code.** zuru is not an untrusted-script sandbox.
+- `zuru list` is static discovery; `zuru run` is the execution check.
+- Dry-run can change output-dependent branches because `task.Output` is empty.
+- Command replay does not recreate filesystem writes.
+- Module-less execution does not provide editor or `go doc` support.
+- Taskfiles are trusted code; zuru is not an untrusted-script sandbox.
 
 ## Load references on demand
 
@@ -132,7 +72,7 @@ Read only the reference for the current task.
 | [references/taskfiles.md](references/taskfiles.md) | task shapes, arguments, dependencies, composition inside a Taskfile |
 | [references/commands-and-effects.md](references/commands-and-effects.md) | subprocesses, capture, environment, filesystem effects, dry-run, cancellation-sensitive work |
 | [references/cli-and-layout.md](references/cli-and-layout.md) | CLI invocation, file sets, modules, editor tooling, subdirectories |
-| [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) | JSONL consumption, record/replay, error taxonomy, known sharp edges |
+| [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) | JSONL consumption, record/replay, error taxonomy, failure triage |
 
 Normative design lives in
 [`docs/ja/design.md`](../../docs/ja/design.md). Current unresolved design
