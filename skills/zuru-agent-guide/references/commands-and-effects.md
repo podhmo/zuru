@@ -6,15 +6,9 @@ observability consequences.
 
 ## Choose the subprocess API
 
-| Need | Use | Operational consequence |
-| --- | --- | --- |
-| Run one executable directly | `task.Run` | preferred default; easiest to audit |
-| Use shell redirection, pipes, expansion, `&&` | `task.Sh` | powerful, but shell quoting needs care |
-| Override working directory | `task.RunIn` | relative `dir` starts at the Taskfile directory |
-| Use stdout as a value | `task.Output` | stdout is captured for the return value, not streamed as output text |
-
-zuru starts commands in their own process group on Unix so cancellation reaches
-ordinary shell children and grandchildren promptly.
+Choose between `task.Run`, `task.Sh`, `task.RunIn`, and `task.Output` with
+`go doc github.com/podhmo/zuru/task`; their working-directory, streaming, and
+capture contracts are part of the writer API.
 
 ## Direct `os/exec`
 
@@ -38,10 +32,6 @@ Use normal `os` package filesystem operations when they are the clearest Go
 expression. zuru observes selected package-level mutators in dry-run and in
 `--trace-effects` mode.
 
-`task.Target(target, deps...)` is explicit mtime-based up-to-date detection,
-not an automatic output cache. zuru does not hash content or skip a task merely
-because its name was run before.
-
 ## Dry-run semantics
 
 Run dry-run exactly like a real run:
@@ -58,18 +48,9 @@ Interpretation rules:
 - reads, control flow, dependency scheduling, and `task.Target` still execute
 - `task.Output` returns an empty string because the command did not run
 
-The last point can change output-dependent branches:
-
-```go
-out, _ := task.Output("git", "rev-parse", "HEAD")
-if out == "" {
-    // Always taken in dry-run.
-}
-```
-
-That is a contract consequence, not a dry-run failure. If the branch matters,
-use command record/replay for a control-flow fixture instead of expecting
-dry-run to invent values.
+The last point can change output-dependent branches. That is a contract
+consequence, not a dry-run failure; use command record/replay when the branch
+needs a control-flow fixture.
 
 ## Returned-handle coverage boundary
 
