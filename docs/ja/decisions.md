@@ -19,6 +19,16 @@
 
 **証拠:** [`TestQuietRunSuppressesSuccessfulOutput`](../../cmd/zuru/main_test.go)、[`TestQuietRunKeepsFailureDiagnostics`](../../cmd/zuru/main_test.go)、[`TestQuietDiagnosticWriteFailureIsReported`](../../cmd/zuru/main_test.go)
 
+## 2026-12-21: dependency graph correlation metadata
+
+**決定:** dependency graph consumer が event stream から nested DAG を復元できるよう、`dep.edge.data` に bound `args` を追加し、dependency `task.start.data` にも dedup `key` を additive field として持たせる。event schema version は additive change の方針に従って変更しない。`key` は run 内の correlation と dedup identity のための opaque value であり、run 間で stable な identifier や presentation label にしない。
+
+**理由:** parameterized dependency では同じ task 名を異なる args で複数回張れる。`dep.edge` だけでは child node の args が分からず、nested edge を parent span から exact な dedup node へ join する情報も不足していた。`key` は既に `dep.edge` と `task.skip` にあったが、`task.start` にないため invocation lifecycle と graph node を exact に対応付けられなかった。
+
+**影響:** consumer は `dep.edge.key` を dependency node identity、`task.start.key` をその node の lifecycle correlation に使える。`args` は visual label と parameter 区別に使える。ただし graph は static analysis ではなく observed execution graph であり、conditional branch、dry-run の output-dependent branch、failure/cancellation で現れない dependency を complete graph として扱ってはいけない。正式な graph visualization surface は未決のまま open question に残す。
+
+**証拠:** [dependency graph の d2 可視化実験](../sketch/ja/2026-12-21-dependency-graph-d2.md)、[`TestDependencyFunctionArgsAndCycleError`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-20: bare binary runtime boundary
 
 **決定:** ビルド済み zuru binary の runtime は `go` command 常駐を前提にしない。`zuru list` / `zuru run` は task API、host-bound stdlib package、local module source、local replace、既存 module cache の source を Go toolchain なしで解釈できることを初期 contract とする。source-only stdlib package は readable な GOROOT、external module source は local source または populated module cache を必要とし、zuru は module download を行わない。bundled GOROOT artifact や完全 self-contained interpreter distribution は初期 scope にしない。upstream 側の問題は [minigo#1578](https://github.com/podhmo/minigo/issues/1578) で追跡する。

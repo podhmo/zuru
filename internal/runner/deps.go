@@ -129,8 +129,8 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 		if key == "" {
 			return nil, fmt.Errorf("task.Deps: cannot use %T as a dependency", a)
 		}
-		inv := invocation{spanID: r.emitter.NewSpanID(), task: label, parent: parentSpan}
-		r.emitDepEdge(parentSpan, parentTask, label, key, "parallel")
+		inv := invocation{spanID: r.emitter.NewSpanID(), task: label, parent: parentSpan, key: key}
+		r.emitDepEdge(parentSpan, parentTask, label, key, "parallel", fargs)
 		st, mine := r.claimDep(key, cur, label, func(st *depState) *runtime.Task {
 			return v.Spawn(&runtime.BuiltinFunc{Name: "dep:" + label, Fn: func(depVM runtime.VMCaller, _ []runtime.Value) (runtime.Value, error) {
 				if t := depVM.Task(); t != nil {
@@ -205,8 +205,8 @@ func (r *Runner) serialDeps(v runtime.VMCaller, args []runtime.Value) (runtime.V
 		if key == "" {
 			return nil, fmt.Errorf("task.SerialDeps: cannot use %T as a dependency", a)
 		}
-		inv := invocation{spanID: r.emitter.NewSpanID(), task: label, parent: parentSpan}
-		r.emitDepEdge(parentSpan, parentTask, label, key, "serial")
+		inv := invocation{spanID: r.emitter.NewSpanID(), task: label, parent: parentSpan, key: key}
+		r.emitDepEdge(parentSpan, parentTask, label, key, "serial", fargs)
 		st, mine := r.claimDep(key, cur, label, nil)
 		if !mine {
 			r.emitTaskSkip(parentSpan, parentTask, label, key)
@@ -236,11 +236,15 @@ func (r *Runner) callDependency(v runtime.VMCaller, inv invocation, fn runtime.V
 	r.mu.Lock()
 	r.runCount++
 	r.mu.Unlock()
-	r.emitter.EmitContext("task.start", inv.spanID, inv.parent, inv.task, map[string]any{
+	startData := map[string]any{
 		"name":   inv.task,
 		"args":   dependencyArgs(args),
 		"origin": "dependency",
-	})
+	}
+	if inv.key != "" {
+		startData["key"] = inv.key
+	}
+	r.emitter.EmitContext("task.start", inv.spanID, inv.parent, inv.task, startData)
 	res, callErr := v.Call(fn, args)
 	err := callErr
 	if err == nil {
@@ -269,12 +273,13 @@ func dependencyArgs(args []runtime.Value) []any {
 	return eventArgs(args)
 }
 
-func (r *Runner) emitDepEdge(parentSpan, parentTask, dep, key, mode string) {
+func (r *Runner) emitDepEdge(parentSpan, parentTask, dep, key, mode string, args []runtime.Value) {
 	r.emitter.EmitContext("dep.edge", "", parentSpan, parentTask, map[string]any{
 		"parent_task":     parentTask,
 		"dependency_task": dep,
 		"mode":            mode,
 		"key":             key,
+		"args":            dependencyArgs(args),
 	})
 }
 
