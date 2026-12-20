@@ -151,9 +151,7 @@ Current practical guidance:
 
 1. Prefer direct `task.Run` for long-lived processes when no shell feature is
    needed.
-2. Be careful with parallel fan-out of long-running tasks whose siblings can
-   fail; parallel failure semantics are still being fixed.
-3. Make expensive commands idempotent and externally inspectable so an
+2. Make expensive commands idempotent and externally inspectable so an
    interrupted run can be understood and retried.
 
 The desired contract is that SIGINT/SIGTERM closes `cmd.end`, `task.end`, and

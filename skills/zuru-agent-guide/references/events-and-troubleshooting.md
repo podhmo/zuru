@@ -111,15 +111,12 @@ working directory, environment-relevant behavior, and parallelism.
 | `fmt.Println` lacks task attribution | current minigo output boundary limitation | use `task.Log` for semantic facts |
 | raw text appears on stderr | builtin `print`/`println` or external process boundary | remove builtin print; inspect third-party behavior |
 | `task_count` looks too small | current field counts explicit top-level tasks, not dependencies | count `task.start` events if needed and treat semantics as unresolved |
-| parallel failure leaves missing end events | known sibling lifecycle/cancellation sharp edge | report/reproduce; prefer serial composition for critical cleanup |
 
 ## Known sharp edges as of 2026-12-20
 
 These are not desired permanent semantics. Do not enshrine them in Taskfiles as
 correct behavior:
 
-- A parallel dependency failure can return before sibling dependency lifecycles
-  are closed and can orphan subprocesses.
 - `run.end.task_count` currently counts explicit top-level tasks rather than all
   dependency invocations.
 - positional, JSON args, and named params are not normalized into one identical
