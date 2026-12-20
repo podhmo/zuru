@@ -106,7 +106,6 @@ working directory, environment-relevant behavior, and parallelism.
 | `go test ./...` ignores Taskfile | `//go:build task` excludes it | use `-tags task` for whole-package checks |
 | dry-run branch differs from real run | `task.Output` is empty in dry-run | use record/replay for output-dependent branches |
 | dry-run fails at `os.Create` | returned-handle APIs are conservative unsupported | use `os.WriteFile` when possible |
-| `fmt.Println` lacks task attribution | current minigo output boundary limitation | use `task.Log` for semantic facts |
 | raw text appears on stderr | external process or host-internal output boundary | inspect third-party/runtime behavior and report a zuru bug if script output bypassed capture |
 | `task_count` looks too small | current field counts explicit top-level tasks, not dependencies | count `task.start` events if needed and treat semantics as unresolved |
 
