@@ -2363,6 +2363,36 @@ func Default() error {
 	}
 }
 
+func TestTruncateAcceptsIntegerValuedExponentConstant(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default uses an exponent constant that Go can represent as int64.
+func Default() error {
+    return os.Truncate("output.log", 1e6)
+}
+`,
+	})
+	if err := os.WriteFile(filepath.Join(dir, "output.log"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	st, err := os.Stat(filepath.Join(dir, "output.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != int64(1e6) {
+		t.Fatalf("output.log size = %d, want %d", st.Size(), int64(1e6))
+	}
+}
+
 func TestOSChdirIsUnsupported(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

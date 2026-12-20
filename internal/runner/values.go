@@ -200,11 +200,8 @@ func argErr(format string, args ...any) error {
 func runtimeInt(v runtime.Value) (int64, error) {
 	v = unwrapValue(v)
 	if u, ok := v.(*runtime.UConst); ok {
-		if u.V.Kind() == constant.Int {
-			i, ok := constant.Int64Val(u.V)
-			if ok {
-				return i, nil
-			}
+		if i, ok := constant.Int64Val(constant.ToInt(u.V)); ok {
+			return i, nil
 		}
 	}
 	switch x := v.(type) {
