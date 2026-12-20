@@ -242,12 +242,12 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 1行につき1つの JSON object を出す。共通 field は次の通り。
 
 ```json
-{"v":1,"seq":42,"ts":"2026-12-19T10:00:00.000000000Z","run_id":"01K...","type":"cmd.stdout","span_id":"s7","parent_span_id":"s3","task":"Build","data":{"stream":"stdout","text":"ok"}}
+{"v":2,"seq":42,"ts":"2026-12-19T10:00:00.000000000Z","run_id":"01K...","type":"cmd.stdout","span_id":"s7","parent_span_id":"s3","task":"Build","data":{"stream":"stdout","text":"ok"}}
 ```
 
 | field | 必須 | 意味 |
 | --- | --- | --- |
-| `v` | yes | event schema version。初期値は 1 |
+| `v` | yes | event schema version。現在値は 2 |
 | `seq` | yes | process 内で単調増加する整数。並列出力の全順序を表す |
 | `ts` | yes | event 発生時刻。UTC の RFC3339Nano |
 | `run_id` | yes | zuru process 1回を表す ID |
@@ -283,6 +283,8 @@ usage error でも stdout に `error` event と `run.end` event を出した上�
 | `log` | `task.Log` による semantic log | level、message |
 | `effect.start` | filesystem effect 開始または dry-run 予定 | op、path、dry_run |
 | `effect.end` | filesystem effect 終了または dry-run skip | status、duration_ms、error object |
+
+`run.end.task_count` は `run` command では emit された `task.start` lifecycle invocation 数とする。dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`list` command では task を実行しないため、emit された `task.info` 数とする。schema v1 の explicit top-level task 数とは異なるため schema version は 2 である。
 
 `effect.*` は default では dry-run と明示的な trace mode でだけ出す。通常実行で数千件の file write を event 化すると signal が埋もれるためである。subprocess は task runner の中心的な effect なので default で `cmd.*` を出す。
 
