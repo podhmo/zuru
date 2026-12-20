@@ -9,6 +9,17 @@
 // result is either empty or one error. Unsupported exported functions are not
 // tasks and are omitted from zuru list. Give each task a doc comment whose
 // first line summarizes the operation.
+//
+// # Testing Taskfiles
+//
+// Compiled Go tests see these declarations as stubs, so they must not invoke
+// task functions that use zuru intrinsics. Put pure helper unit tests in
+// taskfile_test.go or task_helpers_test.go with //go:build task and run them
+// with `go test -tags task ./...`. Test task execution, dependency
+// composition, and output-dependent branches through zuru record/replay
+// instead. Stable fixtures belong under testdata/zuru after secret review;
+// run zuru replay directly rather than hiding zuru startup inside ordinary
+// unit tests.
 package task
 
 // Deps runs dependency tasks once, in parallel.
