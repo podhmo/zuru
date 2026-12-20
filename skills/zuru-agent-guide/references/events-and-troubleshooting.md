@@ -124,7 +124,6 @@ correct behavior:
   dependency invocations.
 - positional, JSON args, and named params are not normalized into one identical
   `task.start.data.args` representation.
-- slices can be logged with interpreter internal formatting.
 
 The detailed exploration evidence is in
 [`docs/sketch/ja/2026-12-20-bare-binary-exploration.md`](../../../docs/sketch/ja/2026-12-20-bare-binary-exploration.md).

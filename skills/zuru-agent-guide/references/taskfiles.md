@@ -171,10 +171,6 @@ Use `fmt.Println` only for incidental human-ish output. It becomes run-level
 `print`/`println` may bypass zuru's JSONL stream in current builds, so do not
 use them in Taskfiles.
 
-Current formatting caveat: slices passed to logging or formatting can expose an
-interpreter internal representation instead of a clean Go-like slice. Until
-that is fixed, format important slices explicitly or join them before logging.
-
 ## Taskfile compile-time role
 
 `github.com/podhmo/zuru/task` declarations are stubs. They exist so editors and
