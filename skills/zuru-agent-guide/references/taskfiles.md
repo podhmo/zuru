@@ -105,19 +105,10 @@ uses static discovery and does not prove that runtime references resolve.
 
 ## Testing Taskfiles
 
-Split tests by what they exercise. Pure helper logic can use ordinary Go tests
-in `taskfile_test.go` or `task_helpers_test.go` with the same `//go:build task`
-constraint, then run `go test -tags task ./...`. Do not call `task.Run`,
-`task.Output`, `task.Deps`, or other intrinsics from those tests: the public
-declarations are compile-time stubs and panic outside zuru. Extract pure logic
-into helper functions instead.
-
-Test task execution, dependency composition, and output-dependent branches
-through zuru itself. Record/replay fixtures belong under `testdata/zuru/` when
-they are stable enough to keep, but they contain captured output verbatim;
-review them for secrets before committing. Run `zuru run --replay-commands`
-directly in CI or locally rather than hiding zuru startup inside normal unit
-tests.
+The test layout contract lives in `go doc github.com/podhmo/zuru/task`. Use
+tagged Go tests only for pure helper logic, and zuru record/replay for task
+execution or output-dependent branches. Compiled unit tests must not invoke
+zuru intrinsics.
 
 ## Output and logging in Taskfiles
 
