@@ -1,0 +1,6 @@
+interface:
+  display_name: "zuru Agent Guide"
+  short_description: "Taskfile writing, CLI use, JSONL consumption, effect boundary, and troubleshooting guide for zuru"
+  default_prompt: "Use the zuru-agent-guide conventions when writing, running, or machine-consuming zuru Taskfiles: query zuru help and go doc for exact current surfaces."
+policy:
+  allow_implicit_invocation: true
