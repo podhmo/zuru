@@ -9,6 +9,25 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: open question propagation metadata
+
+**決定:** resolved open question entry には `反映:` metadata を必須とし、決定が implementation / spec-only + TODO / deferred のどこへ伝播したかを明示する。design-only change は implementation 完了を意味しない。
+
+**理由:** archive は履歴、design.md は現在の要求仕様、TODO.md は未実装 work の ledgerであり、どれか1つだけでは決定が実装済みか未実装かを判別できない。反映先を entry に書かないと、TODO 不要と判断したのか書き忘れたのかを区別できない。
+
+**影響:** open question を解消する change では、implemented work、spec section、TODO entry、deferred judgment の該当するものを archive entry に書く。永続的な判断は decisions.md に残し、未実装の actionable work は TODO.md に残す。
+
+
+## 2026-12-20: deferred observability scope
+
+**決定:** nested zuru event forwarding と lazy load/init attribution は初期 contract に入れない。nested zuru subprocess では child JSONL を parent の command output text から二段階 decode する。lazy load/init では run-level `load.entry` / `load.package` を現行 contract の上限とする。
+
+**理由:** nested forwarding がなくても child observability 情報は失われず、無修正 forwarding は `run_id` / span namespace / failure propagation を曖昧にする。lazy trigger attribution は upstream supportなしには安定しないが、現行の load scope 透明化では初期用途を満たし、実害が具体化していない。
+
+**影響:** nested forwarding が必要になった場合は child event を無修正で混入せず、parent/child `run_id` と parent span を保持する additive envelope/correlation schema とする。lazy load/init の実害が具体化した場合は raw resolver metadata ではなく minigo upstream の logical lifecycle event hook を preferred shape とし、context propagation を trigger attribution の内部前提とする。
+
+**証拠:** [deferred observability scope の決定](../sketch/ja/2026-12-20-deferred-observability-scope.md)
+
 ## 2026-12-20: file handle effect ownership
 
 **決定:** returned file handle coverage の最終 implementation location は zuru facade ではなく minigo upstream の filesystem effect hook / file facade とする。zuru は hook の consumer に留め、complete object facade を duplicate しない。raw file descriptor / `SyscallConn` 経由の mutation は trusted execution 前提の complete capture 対象にしない。
