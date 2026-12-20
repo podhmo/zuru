@@ -115,6 +115,7 @@ a seekable file for replayable stdin.
 | `go test ./...` ignores Taskfile | `//go:build task` excludes it | use `-tags task` for whole-package checks |
 | dry-run branch differs from real run | `task.Output` is empty in dry-run | use record/replay for output-dependent branches |
 | dry-run fails at `os.Create` | returned-handle APIs are conservative unsupported | use `os.WriteFile` when possible |
+| no `effect.*` for `f.WriteString` or `f.Sync` | returned file-handle methods are outside selected coverage | treat filesystem effect tracing as selected coverage, not complete capture |
 | raw text appears on stderr | external process or host-internal output boundary | inspect third-party/runtime behavior and report a zuru bug if script output bypassed capture |
 
 The detailed exploration evidence is in
