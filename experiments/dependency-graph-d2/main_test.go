@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -47,5 +49,58 @@ func TestParseGraphConnectsNestedDependenciesByKey(t *testing.T) {
 	}
 	if len(g.Nodes) != 3 || len(g.Edges) != 2 {
 		t.Fatalf("nodes/edges = %d/%d, want 3/2", len(g.Nodes), len(g.Edges))
+	}
+}
+
+func TestParseGraphConnectsNestedZuruSubprocess(t *testing.T) {
+	childLines := []string{
+		`{"type":"task.start","run_id":"child","span_id":"c1","data":{"name":"WorkerDefault","args":[],"origin":"explicit"}}`,
+		`{"type":"dep.edge","run_id":"child","parent_span_id":"c1","data":{"parent_task":"WorkerDefault","dependency_task":"WorkerBuild","mode":"parallel","key":"shared","args":[]}}`,
+		`{"type":"task.start","run_id":"child","span_id":"c2","parent_span_id":"c1","data":{"name":"WorkerBuild","args":[],"origin":"dependency","key":"shared"}}`,
+	}
+	var raw strings.Builder
+	raw.WriteString(`{"type":"task.start","run_id":"parent","span_id":"p1","data":{"name":"Default","args":[],"origin":"explicit"}}` + "\n")
+	raw.WriteString(`{"type":"dep.edge","run_id":"parent","parent_span_id":"p1","data":{"parent_task":"Default","dependency_task":"ParentDep","mode":"parallel","key":"shared","args":[]}}` + "\n")
+	raw.WriteString(`{"type":"task.start","run_id":"parent","span_id":"p2","parent_span_id":"p1","data":{"name":"ParentDep","args":[],"origin":"dependency","key":"shared"}}` + "\n")
+	raw.WriteString(`{"type":"cmd.start","run_id":"parent","span_id":"cmd1","parent_span_id":"p1","data":{"argv":["zuru","run","--dry-run","-f","worker/Taskfile.go","WorkerDefault"],"dir":"."}}` + "\n")
+	for _, line := range childLines {
+		text, _ := json.Marshal(line)
+		fmt.Fprintf(&raw, `{"type":"cmd.stdout","run_id":"parent","span_id":"cmd1","parent_span_id":"p1","data":{"stream":"stdout","text":%s}}`+"\n", text)
+	}
+	g, err := parseGraph([]byte(raw.String()))
+	if err != nil {
+		t.Fatalf("parseGraph: %v", err)
+	}
+	if len(g.Children) != 1 {
+		t.Fatalf("child count = %d, want 1", len(g.Children))
+	}
+	child := g.Children[0]
+	if child.Label != "worker/Taskfile.go" {
+		t.Fatalf("child label = %q", child.Label)
+	}
+	if len(child.Graph.Nodes) != 2 || len(child.Graph.Edges) != 1 {
+		t.Fatalf("child nodes/edges = %d/%d, want 2/1", len(child.Graph.Nodes), len(child.Graph.Edges))
+	}
+	if len(g.Nodes) != 3 {
+		t.Fatalf("parent nodes = %d, want 3; run-scoped keys must not merge parent and child dependency nodes", len(g.Nodes))
+	}
+	var spawnEdges, runEdges int
+	for _, e := range g.Edges {
+		switch e.Mode {
+		case "spawns":
+			spawnEdges++
+		case "zuru run":
+			runEdges++
+		}
+	}
+	if spawnEdges != 1 || runEdges != 1 {
+		t.Fatalf("boundary edges spawns/run = %d/%d, want 1/1", spawnEdges, runEdges)
+	}
+	rendered := renderD2(g)
+	if !strings.Contains(rendered, `run1: "worker/Taskfile.go"`) {
+		t.Fatalf("renderD2 missing child container:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, `: "zuru run"`) {
+		t.Fatalf("renderD2 missing subprocess boundary edge:\n%s", rendered)
 	}
 }

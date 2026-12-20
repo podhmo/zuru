@@ -9,11 +9,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
 type event struct {
 	Type         string         `json:"type"`
+	RunID        string         `json:"run_id"`
 	SpanID       string         `json:"span_id"`
 	ParentSpanID string         `json:"parent_span_id"`
 	Task         string         `json:"task"`
@@ -35,18 +37,37 @@ type edge struct {
 }
 
 type graph struct {
-	Nodes map[string]*node `json:"-"`
-	Edges map[string]*edge `json:"-"`
+	Nodes        map[string]*node  `json:"-"`
+	Edges        map[string]*edge  `json:"-"`
+	SpanNodes    map[string]string `json:"-"`
+	ExplicitKeys []string          `json:"-"`
+	Children     []*childRun       `json:"-"`
+}
+
+type childRun struct {
+	Label        string
+	CommandKey   string
+	CommandLabel string
+	Graph        *graph
 }
 
 type summary struct {
-	OutputDir string   `json:"output_dir"`
-	Events    string   `json:"events"`
-	D2        string   `json:"d2"`
-	D2CLI     string   `json:"d2_cli,omitempty"`
-	Rendered  []render `json:"rendered,omitempty"`
-	Nodes     []node   `json:"nodes"`
-	Edges     []edge   `json:"edges"`
+	OutputDir string         `json:"output_dir"`
+	Events    string         `json:"events"`
+	D2        string         `json:"d2"`
+	D2CLI     string         `json:"d2_cli,omitempty"`
+	Rendered  []render       `json:"rendered,omitempty"`
+	Nodes     []node         `json:"nodes"`
+	Edges     []edge         `json:"edges"`
+	ChildRuns []childSummary `json:"child_runs,omitempty"`
+}
+
+type childSummary struct {
+	Label    string `json:"label"`
+	Command  string `json:"command"`
+	Nodes    int    `json:"nodes"`
+	Edges    int    `json:"edges"`
+	Children int    `json:"children"`
 }
 
 type render struct {
@@ -111,7 +132,7 @@ func run() error {
 	}
 
 	cli := findD2(d2Path)
-	out := summary{OutputDir: outDir, Events: eventsFile, D2: d2File, D2CLI: cli, Nodes: sortedNodes(g), Edges: sortedEdges(g)}
+	out := summary{OutputDir: outDir, Events: eventsFile, D2: d2File, D2CLI: cli, Nodes: sortedNodes(g), Edges: sortedEdges(g), ChildRuns: childSummaries(g)}
 	if cli != "" {
 		for _, layout := range []string{"tala", "elk", "dagre"} {
 			r, err := renderSVG(cli, layout, d2File, outDir)
@@ -167,7 +188,7 @@ import "github.com/podhmo/zuru/task"
 // Default is the explicit root task.
 func Default() error {
 	task.Deps(Build, Test)
-	return nil
+	return task.Run("zuru", "run", "--dry-run", "-f", "worker/Taskfile.go", "WorkerDefault")
 }
 
 // Build composes nested parallel dependencies.
@@ -199,25 +220,81 @@ func Generate() error {
 	return nil
 }
 `,
+		"worker/Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// WorkerDefault is the explicit root in the child taskfile.
+func WorkerDefault() error {
+	task.Deps(WorkerBuild)
+	return nil
+}
+
+// WorkerBuild is a nested dependency in the child taskfile.
+func WorkerBuild() error {
+	task.Deps(task.F(WorkerCompile, "worker"))
+	return nil
+}
+
+// WorkerCompile is a parameterized child dependency.
+func WorkerCompile(target string) error {
+	task.Deps(WorkerGenerate)
+	return nil
+}
+
+// WorkerGenerate is the child leaf task.
+func WorkerGenerate() error {
+	return nil
+}
+`,
 	}
 	for name, src := range files {
-		if err := os.WriteFile(filepath.Join(fixture, name), []byte(src), 0644); err != nil {
+		path := filepath.Join(fixture, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(path, []byte(src), 0644); err != nil {
 			return nil, err
 		}
 	}
-	cmd := exec.Command(bin, "run", "--dry-run", "-f", filepath.Join(fixture, "Taskfile.go"))
+	env := append(os.Environ(), "PATH="+binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	taskfile := filepath.Join(fixture, "Taskfile.go")
+	traceFile := filepath.Join(outDir, "command-trace.jsonl")
+
+	record := exec.Command(bin, "run", "--record-commands", traceFile, "-f", taskfile)
+	record.Env = env
+	var recordStdout, recordStderr bytes.Buffer
+	record.Stdout = &recordStdout
+	record.Stderr = &recordStderr
+	if err := record.Run(); err != nil {
+		return nil, fmt.Errorf("zuru run record: %w\nstderr:\n%s\nstdout:\n%s", err, recordStderr.String(), recordStdout.String())
+	}
+	if err := os.Chmod(traceFile, 0600); err != nil {
+		return nil, fmt.Errorf("protect command trace: %w", err)
+	}
+
+	replay := exec.Command(bin, "run", "--replay-commands", traceFile, "-f", taskfile)
+	replay.Env = env
 	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		return nil, fmt.Errorf("zuru run: %w\nstderr:\n%s\nstdout:\n%s", err, stderr.String(), stdout.String())
+	replay.Stdout = &stdout
+	replay.Stderr = &stderr
+	if err := replay.Run(); err != nil {
+		return nil, fmt.Errorf("zuru run replay: %w\nstderr:\n%s\nstdout:\n%s", err, stderr.String(), stdout.String())
 	}
 	return stdout.Bytes(), nil
 }
 
 func parseGraph(raw []byte) (*graph, error) {
-	g := &graph{Nodes: map[string]*node{}, Edges: map[string]*edge{}}
-	spanNodes := map[string]string{}
+	return parseGraphDepth(raw, 0)
+}
+
+func parseGraphDepth(raw []byte, depth int) (*graph, error) {
+	if depth >= 8 {
+		return nil, fmt.Errorf("nested zuru graph depth exceeds 8")
+	}
+	g := &graph{Nodes: map[string]*node{}, Edges: map[string]*edge{}, SpanNodes: map[string]string{}}
 	var events []event
 	for _, line := range bytes.Split(bytes.TrimSpace(raw), []byte("\n")) {
 		if len(line) == 0 {
@@ -238,15 +315,18 @@ func parseGraph(raw []byte) (*graph, error) {
 		}
 		name, _ := ev.Data["name"].(string)
 		key := spanNodeKey(ev)
-		spanNodes[ev.SpanID] = key
+		g.SpanNodes[ev.SpanID] = key
 		origin, _ := ev.Data["origin"].(string)
 		ensureNode(g, key, name, ev.Data["args"]).Origin = origin
+		if origin == "explicit" {
+			g.ExplicitKeys = append(g.ExplicitKeys, key)
+		}
 	}
 	for _, ev := range events {
 		if ev.Type != "task.end" {
 			continue
 		}
-		key := spanNodes[ev.SpanID]
+		key := g.SpanNodes[ev.SpanID]
 		if key == "" {
 			continue
 		}
@@ -260,22 +340,154 @@ func parseGraph(raw []byte) (*graph, error) {
 		}
 		parentTask, _ := ev.Data["parent_task"].(string)
 		dependencyTask, _ := ev.Data["dependency_task"].(string)
-		from := spanNodes[ev.ParentSpanID]
+		from := g.SpanNodes[ev.ParentSpanID]
 		if from == "" {
-			from = nodeKey(parentTask, nil)
+			from = nodeKey(ev.RunID, parentTask, nil)
 			ensureNode(g, from, parentTask, nil)
 		}
-		to := dependencyNodeKey(ev.Data["key"], dependencyTask, ev.Data["args"])
+		to := dependencyNodeKey(ev.RunID, ev.Data["key"], dependencyTask, ev.Data["args"])
 		ensureNode(g, to, dependencyTask, ev.Data["args"])
 		mode, _ := ev.Data["mode"].(string)
-		edgeKey := from + "\x00" + to + "\x00" + mode
-		if e := g.Edges[edgeKey]; e != nil {
-			e.Count++
-		} else {
-			g.Edges[edgeKey] = &edge{From: from, To: to, Mode: mode, Count: 1}
-		}
+		addEdge(g, from, to, mode)
+	}
+	if err := attachChildRuns(g, events, depth); err != nil {
+		return nil, err
 	}
 	return g, nil
+}
+
+type nestedZuruCommand struct {
+	runID        string
+	spanID       string
+	parentSpanID string
+	argv         []string
+	dir          string
+	stdout       []string
+}
+
+func attachChildRuns(g *graph, events []event, depth int) error {
+	commands := map[string]*nestedZuruCommand{}
+	var order []string
+	for _, ev := range events {
+		switch ev.Type {
+		case "cmd.start":
+			argv := stringListValue(ev.Data["argv"])
+			if !isZuruRunCommand(argv) {
+				continue
+			}
+			commands[ev.SpanID] = &nestedZuruCommand{
+				runID:        ev.RunID,
+				spanID:       ev.SpanID,
+				parentSpanID: ev.ParentSpanID,
+				argv:         argv,
+			}
+			if dir, _ := ev.Data["dir"].(string); dir != "" {
+				commands[ev.SpanID].dir = dir
+			}
+			order = append(order, ev.SpanID)
+		case "cmd.stdout":
+			cmd := commands[ev.SpanID]
+			if cmd == nil {
+				continue
+			}
+			text, _ := ev.Data["text"].(string)
+			cmd.stdout = append(cmd.stdout, text)
+		}
+	}
+	for _, spanID := range order {
+		cmd := commands[spanID]
+		if len(cmd.stdout) == 0 {
+			continue
+		}
+		raw := []byte(strings.Join(cmd.stdout, "\n") + "\n")
+		child, err := parseGraphDepth(raw, depth+1)
+		if err != nil {
+			return fmt.Errorf("decode nested zuru output for %s: %w", strings.Join(cmd.argv, " "), err)
+		}
+		if len(child.ExplicitKeys) == 0 {
+			continue
+		}
+		commandLabel := shellJoin(cmd.argv)
+		commandKey := commandNodeKey(cmd.runID, cmd.spanID)
+		ensureNode(g, commandKey, commandLabel, nil).Origin = "subprocess"
+		parent := g.SpanNodes[cmd.parentSpanID]
+		if parent != "" {
+			addEdge(g, parent, commandKey, "spawns")
+		}
+		for _, root := range child.ExplicitKeys {
+			addEdge(g, commandKey, root, "zuru run")
+		}
+		g.Children = append(g.Children, &childRun{
+			Label:        zuruTaskfileLabel(cmd.argv, cmd.dir),
+			CommandKey:   commandKey,
+			CommandLabel: commandLabel,
+			Graph:        child,
+		})
+	}
+	return nil
+}
+
+func addEdge(g *graph, from, to, mode string) {
+	edgeKey := from + "\x00" + to + "\x00" + mode
+	if e := g.Edges[edgeKey]; e != nil {
+		e.Count++
+	} else {
+		g.Edges[edgeKey] = &edge{From: from, To: to, Mode: mode, Count: 1}
+	}
+}
+
+func stringListValue(raw any) []string {
+	items, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if s, ok := item.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func isZuruRunCommand(argv []string) bool {
+	return len(argv) >= 2 && filepath.Base(argv[0]) == "zuru" && argv[1] == "run"
+}
+
+func zuruTaskfileLabel(argv []string, dir string) string {
+	file := "Taskfile.go"
+	for i := 2; i < len(argv); i++ {
+		a := argv[i]
+		switch {
+		case a == "-f":
+			if i+1 < len(argv) {
+				file = argv[i+1]
+				i++
+			}
+		case strings.HasPrefix(a, "-f="):
+			file = strings.TrimPrefix(a, "-f=")
+		}
+	}
+	if dir != "" && dir != "." && !filepath.IsAbs(file) {
+		return filepath.Join(dir, file)
+	}
+	return file
+}
+
+func shellJoin(argv []string) string {
+	parts := make([]string, len(argv))
+	for i, arg := range argv {
+		if arg == "" || strings.ContainsAny(arg, " \t\n\"'\\") {
+			parts[i] = strconv.Quote(arg)
+		} else {
+			parts[i] = arg
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+func commandNodeKey(runID, spanID string) string {
+	return runID + "\x00cmd\x00" + spanID
 }
 
 func validateGraphMetadata(events []event) error {
@@ -303,16 +515,16 @@ func validateGraphMetadata(events []event) error {
 
 func spanNodeKey(ev event) string {
 	if key, _ := ev.Data["key"].(string); key != "" {
-		return dependencyNodeKey(key, "", nil)
+		return dependencyNodeKey(ev.RunID, key, "", nil)
 	}
-	return "span\x00" + ev.SpanID
+	return ev.RunID + "\x00span\x00" + ev.SpanID
 }
 
-func dependencyNodeKey(raw any, fallbackName string, fallbackArgs any) string {
+func dependencyNodeKey(runID string, raw any, fallbackName string, fallbackArgs any) string {
 	if key, _ := raw.(string); key != "" {
-		return "dep\x00" + key
+		return runID + "\x00dep\x00" + key
 	}
-	return nodeKey(fallbackName, fallbackArgs)
+	return nodeKey(runID, fallbackName, fallbackArgs)
 }
 
 func ensureNode(g *graph, key, name string, args any) *node {
@@ -324,12 +536,12 @@ func ensureNode(g *graph, key, name string, args any) *node {
 	return n
 }
 
-func nodeKey(name string, args any) string {
+func nodeKey(runID, name string, args any) string {
 	b, err := json.Marshal([]any{name, canonicalJSON(args)})
 	if err != nil {
-		return name
+		return runID + "\x00semantic\x00" + name
 	}
-	return string(b)
+	return runID + "\x00semantic\x00" + string(b)
 }
 
 func canonicalJSON(v any) any {
@@ -377,27 +589,118 @@ func edgeNodeLabel(g *graph, key string) string {
 	return key
 }
 
-func renderD2(g *graph) string {
-	nodes := sortedNodes(g)
-	edges := sortedEdges(g)
-	ids := map[string]string{}
-	for i, n := range nodes {
-		ids[n.Key] = fmt.Sprintf("n%d", i+1)
+func childSummaries(g *graph) []childSummary {
+	var out []childSummary
+	for _, child := range sortedChildRuns(g) {
+		out = append(out, childSummary{
+			Label:    child.Label,
+			Command:  child.CommandLabel,
+			Nodes:    len(child.Graph.Nodes),
+			Edges:    len(child.Graph.Edges),
+			Children: len(child.Graph.Children),
+		})
+		out = append(out, childSummaries(child.Graph)...)
 	}
+	return out
+}
+
+func renderD2(g *graph) string {
+	ids := map[string]string{}
+	var declarations strings.Builder
+	nodeCounter := 0
+	runCounter := 0
+	declareGraph(&declarations, g, "", ids, &nodeCounter, &runCounter)
+	labels := map[string]string{}
+	collectLabels(g, labels)
+
+	var edgeLines strings.Builder
+	writeEdgeLines(&edgeLines, g, ids, labels)
+
 	var b strings.Builder
 	b.WriteString("direction: right\n\n")
-	for _, n := range nodes {
-		fmt.Fprintf(&b, "%s: %s\n", ids[n.Key], d2Quote(n.Label))
-	}
+	b.WriteString(declarations.String())
 	b.WriteByte('\n')
-	for _, e := range edges {
+	b.WriteString(edgeLines.String())
+	return b.String()
+}
+
+func declareGraph(out *strings.Builder, g *graph, prefix string, ids map[string]string, nodeCounter, runCounter *int) {
+	for _, n := range sortedNodes(g) {
+		(*nodeCounter)++
+		localID := fmt.Sprintf("n%d", *nodeCounter)
+		id := joinD2Path(prefix, localID)
+		ids[n.Key] = id
+		fmt.Fprintf(out, "%s: %s\n", id, d2Quote(n.Label))
+	}
+	for _, child := range sortedChildRuns(g) {
+		(*runCounter)++
+		localID := fmt.Sprintf("run%d", *runCounter)
+		id := joinD2Path(prefix, localID)
+		fmt.Fprintf(out, "%s: %s\n", id, d2Quote(child.Label))
+		declareGraph(out, child.Graph, id, ids, nodeCounter, runCounter)
+	}
+}
+
+func joinD2Path(prefix, local string) string {
+	if prefix == "" {
+		return local
+	}
+	return prefix + "." + local
+}
+
+func sortedChildRuns(g *graph) []*childRun {
+	out := append([]*childRun(nil), g.Children...)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Label != out[j].Label {
+			return out[i].Label < out[j].Label
+		}
+		if out[i].CommandLabel != out[j].CommandLabel {
+			return out[i].CommandLabel < out[j].CommandLabel
+		}
+		return out[i].CommandKey < out[j].CommandKey
+	})
+	return out
+}
+
+func collectLabels(g *graph, out map[string]string) {
+	for key, n := range g.Nodes {
+		out[key] = n.Label
+	}
+	for _, child := range g.Children {
+		collectLabels(child.Graph, out)
+	}
+}
+
+func writeEdgeLines(out *strings.Builder, g *graph, ids map[string]string, labels map[string]string) {
+	for _, e := range sortedEdgesWithLabels(g, labels) {
 		label := e.Mode
 		if e.Count > 1 {
 			label = fmt.Sprintf("%s x%d", label, e.Count)
 		}
-		fmt.Fprintf(&b, "%s -> %s: %s\n", ids[e.From], ids[e.To], d2Quote(label))
+		fmt.Fprintf(out, "%s -> %s: %s\n", ids[e.From], ids[e.To], d2Quote(label))
 	}
-	return b.String()
+	for _, child := range sortedChildRuns(g) {
+		writeEdgeLines(out, child.Graph, ids, labels)
+	}
+}
+
+func sortedEdgesWithLabels(g *graph, labels map[string]string) []edge {
+	out := make([]edge, 0, len(g.Edges))
+	for _, e := range g.Edges {
+		out = append(out, *e)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		fromI, fromJ := labels[out[i].From], labels[out[j].From]
+		if fromI != fromJ {
+			return fromI < fromJ
+		}
+		toI, toJ := labels[out[i].To], labels[out[j].To]
+		if toI != toJ {
+			return toI < toJ
+		}
+		return out[i].Mode < out[j].Mode
+	})
+	return out
 }
 
 func sortedNodes(g *graph) []node {
