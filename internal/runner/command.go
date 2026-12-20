@@ -173,7 +173,10 @@ func (c *commandController) newObserved(argv []string, ctx context.Context, inv 
 func (c *commandController) commandContext(scriptCtx context.Context) (context.Context, context.CancelFunc) {
 	noop := func() {}
 	base := c.ctx
-	if base == nil || base.Done() == nil {
+	if base == nil {
+		if scriptCtx == nil {
+			return context.Background(), noop
+		}
 		return scriptCtx, noop
 	}
 	if scriptCtx == nil {
@@ -194,6 +197,8 @@ func (c *observedCmd) prepare() *exec.Cmd {
 	} else {
 		cmd = exec.Command(c.Args[0], c.Args[1:]...)
 	}
+	setupProcessGroup(cmd)
+	cmd.Cancel = func() error { return killProcessTree(cmd) }
 	cmd.Dir = c.ctrl.resolveDir(c.Dir)
 	cmd.Env = c.Env
 	cmd.Stdin = c.Stdin

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -55,17 +56,22 @@ func eventsOfType(events []testEvent, typ string) []testEvent {
 }
 
 type observedWriter struct {
-	mu   sync.Mutex
-	buf  bytes.Buffer
-	ch   chan struct{}
-	once sync.Once
+	mu     sync.Mutex
+	buf    bytes.Buffer
+	ch     chan struct{}
+	once   sync.Once
+	signal []byte
 }
 
 func (w *observedWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	n, err := w.buf.Write(p)
-	if bytes.Contains(w.buf.Bytes(), []byte(`"type":"cmd.start"`)) {
+	signal := w.signal
+	if len(signal) == 0 {
+		signal = []byte(`"type":"cmd.start"`)
+	}
+	if bytes.Contains(w.buf.Bytes(), signal) {
 		w.once.Do(func() { close(w.ch) })
 	}
 	return n, err
@@ -704,25 +710,25 @@ package main
 import "github.com/podhmo/zuru/task"
 
 // Default sleeps.
-func Default() error { return task.Sh("sleep 5") }
+func Default() error { return task.Sh("sleep 5 & echo $! > sleep.pid; printf 'start\\n'; wait") }
 `,
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	w := &observedWriter{ch: make(chan struct{})}
+	w := &observedWriter{ch: make(chan struct{}), signal: []byte(`"type":"cmd.stdout"`)}
 	done := make(chan int, 1)
 	go func() { done <- runMain(ctx, []string{"run", "-f", filepath.Join(dir, "Taskfile.go")}, w) }()
 	select {
 	case <-w.ch:
 	case <-time.After(3 * time.Second):
-		t.Fatal("cmd.start was not observed")
+		t.Fatal("cmd.stdout was not observed")
 	}
 	cancel()
 	var code int
 	select {
 	case code = <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("runMain did not finish after cancellation")
+	case <-time.After(2 * time.Second):
+		t.Fatal("runMain did not finish promptly after cancellation")
 	}
 	if code != 130 {
 		t.Fatalf("exit code = %d, want 130", code)
@@ -749,6 +755,29 @@ func Default() error { return task.Sh("sleep 5") }
 	errs := eventsOfType(events, "error")
 	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "cancelled" {
 		t.Fatalf("cancellation error mismatch: %#v", errs)
+	}
+
+	pidBytes, err := os.ReadFile(filepath.Join(dir, "sleep.pid"))
+	if err != nil {
+		t.Fatalf("sleep.pid was not written: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(pidBytes)))
+	if err != nil {
+		t.Fatalf("sleep.pid is not a pid: %q", pidBytes)
+	}
+	if _, supported := processAlive(pid); supported {
+		exited := false
+		for range 50 {
+			alive, _ := processAlive(pid)
+			if !alive {
+				exited = true
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		if !exited {
+			t.Fatalf("shell grandchild process %d is still alive", pid)
+		}
 	}
 }
 
