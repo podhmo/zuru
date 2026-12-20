@@ -2333,6 +2333,36 @@ func Default() error {
 	}
 }
 
+func TestTruncateLargeSizeKeepsInt64Width(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "os"
+
+// Default grows a sparse file beyond the uint32 range.
+func Default() error {
+    return os.Truncate("large.bin", 1<<32)
+}
+`,
+	})
+	if err := os.WriteFile(filepath.Join(dir, "large.bin"), []byte("x"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	st, err := os.Stat(filepath.Join(dir, "large.bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Size() != 1<<32 {
+		t.Fatalf("large.bin size = %d, want %d", st.Size(), int64(1<<32))
+	}
+}
+
 func TestOSChdirIsUnsupported(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

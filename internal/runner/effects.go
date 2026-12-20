@@ -2,6 +2,8 @@ package runner
 
 import (
 	"fmt"
+	"io/fs"
+	"os"
 	"time"
 
 	"github.com/podhmo/minigo/runtime"
@@ -205,7 +207,7 @@ func (r *Runner) performBuiltinEffect(v runtime.VMCaller, op, target string, fn 
 
 func (r *Runner) installOSMutators(ospkg *runtime.Package) error {
 	names := []string{
-		"Chmod", "Link", "Mkdir", "MkdirAll", "Remove", "RemoveAll", "Rename", "Symlink", "Truncate", "WriteFile",
+		"Chmod", "Link", "Mkdir", "MkdirAll", "Remove", "RemoveAll", "Rename", "Symlink", "WriteFile",
 		"Create", "CreateTemp", "MkdirTemp", "OpenFile",
 		"Clearenv", "Setenv", "Unsetenv",
 	}
@@ -288,7 +290,36 @@ func (r *Runner) installOSMutators(ospkg *runtime.Package) error {
 	effect("RemoveAll", "removeall", 1, pathArg("os.RemoveAll"))
 	effect("Rename", "rename", 2, twoPathTarget("os.Rename"))
 	effect("Symlink", "symlink", 2, twoPathTarget("os.Symlink"))
-	effect("Truncate", "truncate", 2, pathArg("os.Truncate"))
+	set("Truncate", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
+		if len(args) != 2 {
+			return nil, argErr("os.Truncate needs 2 args, got %d", len(args))
+		}
+		path, err := strArg("os.Truncate", args, 0)
+		if err != nil {
+			return nil, err
+		}
+		size, err := runtimeInt(args[1])
+		if err != nil {
+			return nil, argErr("os.Truncate arg 2 must be an int64-compatible size")
+		}
+		if r.dryRun {
+			r.skipEffect(v, "truncate", path)
+			return runtime.NIL, nil
+		}
+		// minigo's os.Truncate currently narrows the size through host int;
+		// keep the conversion width-correct here until that upstream bug is fixed.
+		obs := r.beginEffect(v, "truncate", path, false)
+		err = os.Truncate(r.resolvePath(path), size)
+		if pe, ok := err.(*fs.PathError); ok {
+			pe.Path = path
+		}
+		status := "ok"
+		if err != nil {
+			status = "error"
+		}
+		obs.finish(r, status, err)
+		return errValue(wrapEffectError("truncate", err)), nil
+	})
 	effect("WriteFile", "writefile", 3, pathArg("os.WriteFile"))
 
 	returningValue("Create", "create", 1, pathArg("os.Create"))
