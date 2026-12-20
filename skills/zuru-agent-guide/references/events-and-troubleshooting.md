@@ -47,6 +47,18 @@ Useful event types:
 | `effect.start` / `effect.end` | selected filesystem/environment effects |
 | `error` | run-level error object |
 
+## Reading output as a human
+
+zuru intentionally does not provide a human renderer in the main command. For
+ad-hoc shell use, pipe through JSON tooling:
+
+```sh
+zuru list | jq -r 'select(.type=="task.info") | [.data.name,.data.doc] | @tsv'
+zuru run Build | jq -r 'select(.type=="run.end")'
+```
+
+Agents should consume the JSONL directly rather than scraping a rendered form.
+
 ## stderr is not part of the JSONL contract
 
 zuru itself writes operational output to stdout. If raw bytes appear on process
