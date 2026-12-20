@@ -305,6 +305,52 @@ func Default() error {
 	}
 }
 
+func TestDependencyScriptOutputHasNoTaskAttribution(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "fmt"
+
+    "github.com/podhmo/zuru/task"
+)
+
+// A prints ordinary output.
+func A() { fmt.Println("dep-a") }
+
+// B prints ordinary output.
+func B() { fmt.Println("dep-b") }
+
+// Default runs dependencies in parallel.
+func Default() { task.Deps(A, B); task.Log("done") }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d: %#v", code, events)
+	}
+	seen := map[string]bool{}
+	for _, ev := range eventsOfType(events, "script.output") {
+		text, _ := ev.Data["text"].(string)
+		if text != "dep-a\n" && text != "dep-b\n" {
+			continue
+		}
+		seen[text] = true
+		if ev.Task != "" || ev.SpanID != "" {
+			t.Fatalf("ordinary script output unexpectedly has attribution: %#v", ev)
+		}
+	}
+	if len(seen) != 2 {
+		t.Fatalf("dependency output events = %#v", seen)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 1 || logs[0].Task != "Default" || logs[0].SpanID == "" {
+		t.Fatalf("task.Log attribution mismatch: %#v", logs)
+	}
+}
+
 func TestDryRunSkipsCommandsAndSelectedFileEffects(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
