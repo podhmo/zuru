@@ -96,13 +96,12 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	eventsFile := filepath.Join(outDir, "events.jsonl")
-	if err := os.WriteFile(eventsFile, raw, 0600); err != nil {
-		return err
-	}
-
 	g, err := parseGraph(raw)
 	if err != nil {
+		return err
+	}
+	eventsFile := filepath.Join(outDir, "events.jsonl")
+	if err := os.WriteFile(eventsFile, raw, 0600); err != nil {
 		return err
 	}
 	source := renderD2(g)
