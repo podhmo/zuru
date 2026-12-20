@@ -423,7 +423,7 @@ zuru run --record-commands trace.jsonl Build
 zuru run --replay-commands trace.jsonl Build
 ```
 
-- `--record-commands` は実コマンドを実行しつつ、argv、dir、stdout、stderr、exit code、key material を versioned JSONL fixture に書く
+- `--record-commands` は実コマンドを実行しつつ、argv、dir、stdout、stderr、exit code、key material を versioned JSONL fixture に書く。command working directory が Taskfile directory 内にある場合は additive field `dir_rel` に taskfile-relative path も書き、replay 時には現在の Taskfile directory から復元する。これにより fixture を checkout path 非依存にできる。Taskfile directory 外の working directory は absolute `dir` だけなので、commit 済み portable fixture では Taskfile tree 内に留める
 - `--replay-commands` は実コマンドを実行せず、fixture の stdout/stderr/exit code を返す
 - `task.*` helper と direct `os/exec` の両方を同じ controller に接続する
 - fixture に無い command は command failure ではなく test infrastructure failure なので strict error にする

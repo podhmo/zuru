@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-20: portable command trace working directories
+
+**決定:** command working directory が Taskfile directory 内にある場合、record fixture には既存の absolute `dir` に加えて additive な `dir_rel` を保存する。replay では `dir_rel` を現在の Taskfile directory から復元して canonical key を作る。Taskfile directory 外の command は absolute `dir` だけを持ち、checkout-independent fixture の対象外とする。
+
+**理由:** stable な replay fixture を `testdata` に commit すると、absolute `dir` だけでは checkout path に依存し、clone する machine や CI workspace が変わるたびに unmatched command になる。一方、既存 fixture との互換と debug 情報のため `dir` を急に削除しない。
+
+**影響:** commit 済み fixture に使う command は Taskfile tree 内の working directory に留める。fixture の review では captured output だけでなく path 情報も確認する。`dir_rel` がない旧 fixture は従来通り absolute path で replay する。
+
+**証拠:** [`TestCommandTraceReplayUsesPortableTaskfileRelativeDir`](../../cmd/zuru/main_test.go)、[`TestTaskfileRelativeDir`](../../internal/runner/command_trace_test.go)
+
 ## 2026-12-20: open question propagation metadata
 
 **決定:** resolved open question entry には `反映:` metadata を必須とし、決定が implementation / spec-only + TODO / deferred のどこへ伝播したかを明示する。design-only change は implementation 完了を意味しない。

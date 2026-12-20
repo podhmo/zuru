@@ -94,7 +94,10 @@ zuru run --replay-commands trace.jsonl Build
 Use replay to test task composition and output-dependent control flow. Do not
 use it as a filesystem snapshot: files created by commands are not recreated.
 The fixture contains captured stdout/stderr verbatim and may contain secrets;
-review it before committing.
+review it before committing. Commands whose working directory is inside the
+Taskfile directory are replayed through taskfile-relative `dir_rel`, so those
+fixtures can move with the checkout; commands outside that tree remain
+absolute-path-dependent.
 
 A command absent from the fixture is a test-infrastructure failure, not a normal
 command failure. Keep the invocation close to the recorded one, including argv,
