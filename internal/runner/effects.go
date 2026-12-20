@@ -207,7 +207,7 @@ func (r *Runner) installOSMutators(ospkg *runtime.Package) error {
 	names := []string{
 		"Chmod", "Link", "Mkdir", "MkdirAll", "Remove", "RemoveAll", "Rename", "Symlink", "Truncate", "WriteFile",
 		"Create", "CreateTemp", "MkdirTemp", "OpenFile",
-		"Chdir", "Clearenv", "Setenv", "Unsetenv",
+		"Clearenv", "Setenv", "Unsetenv",
 	}
 	originals := map[string]*runtime.BuiltinFunc{}
 	for _, name := range names {
@@ -296,7 +296,19 @@ func (r *Runner) installOSMutators(ospkg *runtime.Package) error {
 	returningValue("MkdirTemp", "mkdirtemp", 2, tempTarget("os.MkdirTemp"))
 	returningValue("OpenFile", "openfile", 3, pathArg("os.OpenFile"))
 
-	effect("Chdir", "chdir", 1, pathArg("os.Chdir"))
+	set("Chdir", func(v runtime.VMCaller, args []runtime.Value) (runtime.Value, error) {
+		if len(args) != 1 {
+			return nil, argErr("os.Chdir needs 1 args, got %d", len(args))
+		}
+		path, err := strArg("os.Chdir", args, 0)
+		if err != nil {
+			return nil, err
+		}
+		err = effectErrorf("chdir", "os.Chdir is unsupported because zuru fixes the virtual working directory to the Taskfile directory")
+		obs := r.beginEffect(v, "chdir", path, r.dryRun)
+		obs.finish(r, "unsupported", err)
+		return errValue(err), nil
+	})
 	effect("Clearenv", "clearenv", 0, func([]runtime.Value) (string, error) { return "", nil })
 	effect("Setenv", "setenv", 2, pathArg("os.Setenv"))
 	effect("Unsetenv", "unsetenv", 1, pathArg("os.Unsetenv"))

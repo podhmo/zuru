@@ -2333,27 +2333,19 @@ func Default() error {
 	}
 }
 
-func TestOSEffectsUseVirtualWorkingDirectory(t *testing.T) {
+func TestOSChdirIsUnsupported(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
 package main
 
-import (
-    "fmt"
-    "os"
-)
+import "os"
 
-// Default uses the script working directory.
+// Default tries to leave the Taskfile directory.
 func Default() error {
     if err := os.Mkdir("nested", 0755); err != nil { return err }
     if err := os.Chdir("nested"); err != nil { return err }
-    f, err := os.Create("inside.txt")
-    if err != nil { return err }
-    defer f.Close()
-    fmt.Println(f.Name())
-    if err := os.WriteFile("direct.txt", []byte("direct"), 0644); err != nil { return err }
-    return nil
+    return os.WriteFile("inside.txt", []byte("x"), 0644)
 }
 `,
 	})
@@ -2362,20 +2354,22 @@ func Default() error {
 		t.Fatal(err)
 	}
 	code, events := runCLI(t, "run", "--trace-effects", "-f", filepath.Join(dir, "Taskfile.go"))
-	if code != 0 {
-		t.Fatalf("exit code = %d: %#v", code, events)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1: %#v", code, events)
 	}
 	if got, err := os.Getwd(); err != nil || got != cwd {
 		t.Fatalf("host cwd changed: got=%q err=%v want=%q", got, err, cwd)
 	}
-	for _, rel := range []string{"nested/inside.txt", "nested/direct.txt"} {
-		if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(rel))); err != nil {
-			t.Fatalf("%s missing: %v", rel, err)
-		}
+	if _, err := os.Stat(filepath.Join(dir, "nested", "inside.txt")); !os.IsNotExist(err) {
+		t.Fatalf("inside.txt exists or stat failed: %v", err)
 	}
-	outputs := eventsOfType(events, "script.output")
-	if len(outputs) != 1 || outputs[0].Data["text"] != "inside.txt\n" {
-		t.Fatalf("created file name output mismatch: %#v", outputs)
+	ends := eventsOfType(events, "effect.end")
+	if len(ends) != 2 || ends[1].Data["status"] != "unsupported" {
+		t.Fatalf("chdir effect mismatch: %#v", ends)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) == 0 || errs[len(errs)-1].Data["error"].(map[string]any)["kind"] != "effect" {
+		t.Fatalf("effect error kind mismatch: %#v", errs)
 	}
 }
 
@@ -2430,7 +2424,7 @@ func Default() error {
 		"chmod": "skipped", "create": "unsupported", "createtemp": "unsupported", "link": "skipped",
 		"mkdir": "skipped", "mkdirall": "skipped", "mkdirtemp": "unsupported", "openfile": "unsupported",
 		"remove": "skipped", "removeall": "skipped", "rename": "skipped", "symlink": "skipped",
-		"truncate": "skipped", "writefile": "skipped", "chdir": "skipped", "clearenv": "skipped",
+		"truncate": "skipped", "writefile": "skipped", "chdir": "unsupported", "clearenv": "skipped",
 		"setenv": "skipped", "unsetenv": "skipped",
 	}
 	if len(got) != len(want) {
