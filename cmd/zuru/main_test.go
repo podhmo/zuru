@@ -1133,6 +1133,54 @@ func Default() error {
 	}
 }
 
+func TestCommandTraceReplayUsesPortableTaskfileRelativeDir(t *testing.T) {
+	fixture := `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default branches on captured output.
+func Default() error {
+    out, err := task.Output("sh", "-c", "printf first")
+    if err != nil { return err }
+    if out == "first" { task.Log("branch", "yes") } else { task.Log("branch", "no") }
+    return nil
+}
+`
+	firstDir := writeFixture(t, map[string]string{"Taskfile.go": fixture})
+	firstTrace := filepath.Join(firstDir, "trace.jsonl")
+	code, _ := runCLI(t, "run", "-f", filepath.Join(firstDir, "Taskfile.go"), "--record-commands", firstTrace)
+	if code != 0 {
+		t.Fatalf("record exit code = %d", code)
+	}
+	traceBytes, err := os.ReadFile(firstTrace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(bytes.TrimSpace(traceBytes), &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec["dir_rel"] != "." {
+		t.Fatalf("recorded dir_rel = %#v, want .: %s", rec["dir_rel"], traceBytes)
+	}
+
+	secondDir := writeFixture(t, map[string]string{"Taskfile.go": fixture})
+	secondTrace := filepath.Join(secondDir, "trace.jsonl")
+	if err := os.WriteFile(secondTrace, traceBytes, 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", filepath.Join(secondDir, "Taskfile.go"), "--replay-commands", secondTrace)
+	if code != 0 {
+		t.Fatalf("portable replay exit code = %d: %#v", code, events)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 1 || logs[0].Data["message"] != "branch yes" {
+		t.Fatalf("portable replay branch mismatch: %#v", logs)
+	}
+}
+
 func TestModuleLessRunUsesTaskfileCwdAndVersionMetadata(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

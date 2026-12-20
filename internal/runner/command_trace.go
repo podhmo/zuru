@@ -9,7 +9,9 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 )
 
@@ -18,6 +20,7 @@ type recordedCommand struct {
 	Type        string   `json:"type"`
 	Argv        []string `json:"argv"`
 	Dir         string   `json:"dir"`
+	DirRel      string   `json:"dir_rel,omitempty"`
 	StdinDigest string   `json:"stdin_digest,omitempty"`
 	EnvDigest   string   `json:"env_digest,omitempty"`
 	Occurrence  int      `json:"occurrence"`
@@ -29,27 +32,30 @@ type recordedCommand struct {
 }
 
 type commandRecorder struct {
-	mu  sync.Mutex
-	c   io.Closer
-	enc *json.Encoder
+	mu      sync.Mutex
+	c       io.Closer
+	enc     *json.Encoder
+	baseDir string
 }
 
-func newCommandRecorder(path string) (*commandRecorder, error) {
+func newCommandRecorder(path, baseDir string) (*commandRecorder, error) {
 	f, err := os.Create(path)
 	if err != nil {
 		return nil, &replayError{message: fmt.Sprintf("command trace record: %v", err)}
 	}
-	return &commandRecorder{c: f, enc: json.NewEncoder(f)}, nil
+	return &commandRecorder{c: f, enc: json.NewEncoder(f), baseDir: baseDir}, nil
 }
 
 func (r *commandRecorder) Record(cmd *observedCmd, stdout, stderr, combined string, exitCode int) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	dir := cmd.ctrl.resolveDir(cmd.Dir)
 	return r.enc.Encode(recordedCommand{
 		V:           2,
 		Type:        "command",
 		Argv:        append([]string(nil), cmd.Args...),
-		Dir:         cmd.ctrl.resolveDir(cmd.Dir),
+		Dir:         dir,
+		DirRel:      taskfileRelativeDir(r.baseDir, dir),
 		StdinDigest: cmd.stdinDigest,
 		EnvDigest:   cmd.envDigest,
 		Occurrence:  cmd.occurrence,
@@ -69,6 +75,7 @@ func (r *commandRecorder) Close() error {
 }
 
 type commandReplayer struct {
+	baseDir  string
 	mu       sync.Mutex
 	entries  map[string][]recordedCommand
 	consumed map[string]bool
@@ -91,13 +98,13 @@ type commandIdentity struct {
 	Occurrence  int
 }
 
-func newCommandReplayer(path string) (*commandReplayer, error) {
+func newCommandReplayer(path, baseDir string) (*commandReplayer, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, &replayError{message: fmt.Sprintf("command trace replay: %v", err)}
 	}
 	defer f.Close()
-	r := &commandReplayer{entries: map[string][]recordedCommand{}, consumed: map[string]bool{}}
+	r := &commandReplayer{baseDir: filepath.Clean(baseDir), entries: map[string][]recordedCommand{}, consumed: map[string]bool{}}
 	scanner := bufio.NewScanner(f)
 	scanner.Buffer(make([]byte, 1024), 16*1024*1024)
 	line := 0
@@ -112,6 +119,9 @@ func newCommandReplayer(path string) (*commandReplayer, error) {
 		}
 		if rec.Type != "command" || (rec.V != 1 && rec.V != 2) {
 			return nil, &replayError{message: fmt.Sprintf("%s:%d: unsupported command trace entry", path, line)}
+		}
+		if err := resolveRecordedDir(r.baseDir, &rec); err != nil {
+			return nil, &replayError{message: fmt.Sprintf("%s:%d: invalid command trace dir_rel: %v", path, line, err)}
 		}
 		key := commandTraceKey(rec.Argv, rec.Dir, rec.StdinDigest, rec.EnvDigest)
 		if rec.V == 1 {
@@ -204,6 +214,32 @@ func exitCodeOf(err error) (int, bool) {
 		return ee.ExitCode(), true
 	}
 	return -1, false
+}
+
+func taskfileRelativeDir(baseDir, resolvedDir string) string {
+	rel, err := filepath.Rel(filepath.Clean(baseDir), filepath.Clean(resolvedDir))
+	if err != nil {
+		return ""
+	}
+	if rel == "." {
+		return "."
+	}
+	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
+}
+
+func resolveRecordedDir(baseDir string, rec *recordedCommand) error {
+	if rec.DirRel == "" {
+		return nil
+	}
+	rel := filepath.Clean(filepath.FromSlash(rec.DirRel))
+	if filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("must be a taskfile-relative path, got %q", rec.DirRel)
+	}
+	rec.Dir = filepath.Clean(filepath.Join(baseDir, rel))
+	return nil
 }
 
 func replayCommandError(rec recordedCommand) error {

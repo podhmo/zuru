@@ -123,14 +123,14 @@ func New(ctx context.Context, emitter *events.Emitter, cfg Config) (*Runner, err
 	}
 	if cfg.RecordCommands != "" {
 		var err error
-		recorder, err = newCommandRecorder(cfg.RecordCommands)
+		recorder, err = newCommandRecorder(cfg.RecordCommands, dir)
 		if err != nil {
 			return nil, err
 		}
 	}
 	if cfg.ReplayCommands != "" {
 		var err error
-		replayer, err = newCommandReplayer(cfg.ReplayCommands)
+		replayer, err = newCommandReplayer(cfg.ReplayCommands, dir)
 		if err != nil {
 			return nil, err
 		}
