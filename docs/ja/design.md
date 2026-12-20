@@ -275,10 +275,10 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 | `version` | version 出力 | zuru、zuru revision metadata、minigo、go |
 | `error` | task context を持たない error | error object |
 | `task.info` | `list` で発見した task | name、params、doc |
-| `task.start` | task 開始 | name、args、origin (`explicit` / `dependency`) |
+| `task.start` | task 開始 | name、args、origin (`explicit` / `dependency`)、dependency では dedup key |
 | `task.end` | task 終了 | status、duration_ms、error object |
 | `task.skip` | dedup 済み dependency を skip | name、key、reason |
-| `dep.edge` | dependency graph の edge 登録 | parent task、dependency task、mode (`parallel` / `serial`)、key |
+| `dep.edge` | dependency graph の edge 登録 | parent task、dependency task、bound args、mode (`parallel` / `serial`)、key |
 | `load.entry` | entry file set の確定 | files、declared imports、mode |
 | `load.package` | source package の materialization | requested/resolved import path、from dir、files、origin |
 | `cmd.start` | subprocess 開始または dry-run 予定 | argv または shell line、dir、capture、dry_run |

@@ -1101,6 +1101,26 @@ func Default() { task.Deps(task.F(Setup, "prod", 1), task.F(Setup, "prod", 1), t
 	if prodStart == nil {
 		t.Fatalf("canonical dependency args missing: %#v", starts)
 	}
+	var edgeArgs []any
+	for _, ev := range eventsOfType(events, "dep.edge") {
+		if ev.Data["dependency_task"] == "Setup" {
+			edgeArgs = append(edgeArgs, ev.Data["args"])
+		}
+	}
+	wantEdgeArgs := []any{[]any{"prod", float64(1)}, []any{"prod", float64(1)}, []any{"dev", float64(2)}}
+	if !reflect.DeepEqual(edgeArgs, wantEdgeArgs) {
+		t.Fatalf("dep.edge args = %#v, want %#v", edgeArgs, wantEdgeArgs)
+	}
+	var firstEdgeKey string
+	for _, ev := range eventsOfType(events, "dep.edge") {
+		if ev.Data["dependency_task"] == "Setup" {
+			firstEdgeKey, _ = ev.Data["key"].(string)
+			break
+		}
+	}
+	if firstEdgeKey == "" || prodStart.Data["key"] != firstEdgeKey {
+		t.Fatalf("dependency task.start key = %#v, want first edge key %#v", prodStart.Data["key"], firstEdgeKey)
+	}
 
 	dir = writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

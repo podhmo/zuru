@@ -53,6 +53,7 @@ type invocation struct {
 	spanID string
 	task   string
 	parent string
+	key    string
 }
 
 type taskCall struct {
