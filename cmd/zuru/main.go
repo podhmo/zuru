@@ -372,6 +372,10 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		return finishRun("error", 2, 0, 0, 0)
 	}
 	if formatErr != nil {
+		if showCommandRequested(rawArgv) {
+			emitShowError(stdout, zuruevents.FormatJSONL, "usage", "show", formatErr)
+			return 2
+		}
 		emitRunStart(emitter, "usage", rawArgv, nil, nil, false)
 		emitter.Emit("error", zuruevents.ErrorData("usage", "zuru", formatErr))
 		return finishRun("error", 2, 0, 0, 0)
@@ -495,6 +499,21 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		commandCount = r.CommandCount()
 	}
 	return finishRun(status, code, taskStartedCount, taskInfoCount, commandCount)
+}
+
+func showCommandRequested(args []string) bool {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		if arg == "--format" {
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "--format=") {
+			continue
+		}
+		return arg == "show"
+	}
+	return false
 }
 
 func resolveOutputFormat(args []string, getenv func(string) string) ([]string, zuruevents.Format, error) {

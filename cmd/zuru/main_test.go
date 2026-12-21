@@ -884,12 +884,18 @@ func B() { task.Log("b") }
 }
 
 func TestShowUsageErrorDoesNotStartRunEnvelope(t *testing.T) {
-	code, events := runCLI(t, "show", "--task")
-	if code != 2 {
-		t.Fatalf("show usage exit code = %d, want 2", code)
-	}
-	if len(events) != 1 || events[0].Type != "error" || events[0].Data["error"].(map[string]any)["kind"] != "usage" {
-		t.Fatalf("show usage error mismatch: %#v", events)
+	for _, args := range [][]string{
+		{"show", "--task"},
+		{"show", "--format", "yaml"},
+		{"--format", "yaml", "show"},
+	} {
+		code, events := runCLI(t, args...)
+		if code != 2 {
+			t.Fatalf("show usage exit code = %d, want 2, args=%v", code, args)
+		}
+		if len(events) != 1 || events[0].Type != "error" || events[0].Data["error"].(map[string]any)["kind"] != "usage" {
+			t.Fatalf("show usage error mismatch for %v: %#v", args, events)
+		}
 	}
 }
 
