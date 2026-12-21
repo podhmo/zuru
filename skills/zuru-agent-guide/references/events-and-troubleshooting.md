@@ -70,6 +70,17 @@ zuru show last --task Build
 zuru list | jq -r 'select(.type=="task.info") | [.data.name,.data.doc] | @tsv'
 ```
 
+After fixing the underlying cause, rerun only the outermost failed task
+invocations from the previous stored run:
+
+```sh
+zuru run --rerun-failed last
+```
+
+This restores typed arguments from `task.start` events. It starts a fresh run
+rather than replaying dependency completion state, so dependencies needed by a
+selected task may run again.
+
 `zuru run --quiet` / `-q` is the opt-in mode for side-effect-only execution:
 successful runs print nothing. In the default format, failures print `error`
 and terminal `run.end` events; text format renders the same failure summary as
