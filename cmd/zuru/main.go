@@ -387,13 +387,17 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		cmd = "version"
 	}
 	switch cmd {
-	case "list", "run", "doctor", "init", "version", "help":
+	case "list", "run", "doctor", "init", "version", "help", "show":
 	default:
 		return finishUsageWithDiagnostics("unknown command " + cmd)
 	}
 
 	opts, err := parseOptions(cmd, argv[1:])
 	if err != nil {
+		if cmd == "show" {
+			emitShowError(stdout, outputFormat, "usage", cmd, err)
+			return 2
+		}
 		quietRequested := cmd == "run" && hasQuietFlag(argv[1:])
 		setupErr := setupModeDiagnosticLog(quietRequested)
 		emitRunStart(emitter, cmd, rawArgv, nil, nil, false)
@@ -406,6 +410,9 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	if cmd == "help" {
 		writeHelp(stdout, opts.longHelp)
 		return 0
+	}
+	if cmd == "show" {
+		return runShow(stdout, opts, outputFormat)
 	}
 	diagnosticSetupErr := setupModeDiagnosticLog(opts.quiet)
 	var runRecordSetupErr error
@@ -546,6 +553,9 @@ type cliOptions struct {
 	traceEffects   bool
 	recordCommands string
 	replayCommands string
+	showTask       string
+	hasShowTask    bool
+	showFailed     bool
 }
 
 func parseOptions(cmd string, args []string) (cliOptions, error) {
@@ -573,9 +583,27 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 				return opts, fmt.Errorf("--trace-effects is only valid for run")
 			}
 			opts.traceEffects = true
+		case a == "--failed":
+			if cmd != "show" {
+				return opts, fmt.Errorf("--failed is only valid for show")
+			}
+			opts.showFailed = true
+		case a == "--task" || strings.HasPrefix(a, "--task="):
+			if cmd != "show" {
+				return opts, fmt.Errorf("--task is only valid for show")
+			}
+			if opts.hasShowTask {
+				return opts, fmt.Errorf("--task cannot be repeated")
+			}
+			v, err := optionValue(args, &i, a, "--task")
+			if err != nil {
+				return opts, err
+			}
+			opts.showTask = v
+			opts.hasShowTask = true
 		case a == "-f" || strings.HasPrefix(a, "-f="):
-			if cmd != "list" && cmd != "run" && cmd != "doctor" && cmd != "init" {
-				return opts, fmt.Errorf("-f is only valid for list/run/doctor/init")
+			if cmd != "list" && cmd != "run" && cmd != "doctor" && cmd != "init" && cmd != "show" {
+				return opts, fmt.Errorf("-f is only valid for list/run/doctor/init/show")
 			}
 			var v string
 			if a == "-f" {
@@ -845,6 +873,7 @@ Usage:
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod"}}'
   zuru doctor [-f Taskfile.go]
   zuru init [-f Taskfile.go]
+  zuru [--format jsonl|text] show [-f Taskfile.go] [run_id|last] [--task X] [--failed]
   zuru version
   zuru help [--long]
 
@@ -882,6 +911,8 @@ Execution model:
   use quiet mode only when the realtime JSONL event stream is not being consumed for observability
   zuru run stores the full JSONL event stream in .zuru/runs/<run_id>.jsonl under the Taskfile directory
   run records persist after successful runs and may contain command/script output verbatim, including secrets
+  zuru show reads a stored run record and writes selected original events without starting a new run
+  with --task or --failed, show output is limited to matching spans and their descendant output
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
   zuru list is static discovery; zuru run is the execution check
   explicitly named files load even when build tags would exclude them
