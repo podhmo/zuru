@@ -358,13 +358,16 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 			emitter.Emit("error", zuruevents.ErrorData("usage", cmd, err))
 			return finishRun("error", 2, 0, 0, 0)
 		}
-		specs, err := scanRerunFailedTasks(sourcePath)
+		plan, err := scanRerunPlan(sourcePath)
 		if err != nil {
 			emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
 			emitter.Emit("error", zuruevents.ErrorData("load", sourcePath, err))
 			return finishRun("error", 1, 0, 0, 0)
 		}
-		opts.tasks = specs
+		opts.tasks = plan.specs
+		if !opts.filesExplicit && len(plan.files) != 0 {
+			opts.files = plan.files
+		}
 	}
 	var runRecordSetupErr error
 	if cmd == "run" {
@@ -512,6 +515,7 @@ func writeHelp(w io.Writer, long bool) {
 
 type cliOptions struct {
 	files          []string
+	filesExplicit  bool
 	longHelp       bool
 	tasks          []runner.TaskSpec
 	positionals    []string
@@ -601,6 +605,7 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 				v = strings.TrimPrefix(a, "-f=")
 			}
 			opts.files = append(opts.files, v)
+			opts.filesExplicit = true
 		case a == "--task-json" || strings.HasPrefix(a, "--task-json="):
 			if cmd != "run" {
 				return opts, fmt.Errorf("--task-json is only valid for run")
@@ -895,7 +900,7 @@ Execution model:
   zuru show reads a stored run record and writes selected original events without starting a new run
   with --task or --failed, show output is limited to matching spans and their descendant output
   --rerun-failed reruns outermost failed task invocations from a stored run as explicit tasks
-  rerun-failed restores typed args from canonical task.start events; dependency completion state is not restored
+  rerun-failed restores typed args and the recorded file set unless -f is explicit; dependency state is not restored
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
   zuru list is static discovery; zuru run is the execution check
   explicitly named files load even when build tags would exclude them

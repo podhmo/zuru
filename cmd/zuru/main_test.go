@@ -913,6 +913,54 @@ func Default() error {
 	}
 }
 
+func TestRerunFailedUsesRecordedFileSet(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "errors"
+
+// Work is the wrong taskfile's task.
+func Work() error { return errors.New("wrong taskfile") }
+`,
+		"Alt.go": `//go:build task
+
+package main
+
+import (
+    "errors"
+    "github.com/podhmo/zuru/task"
+)
+
+// Work is the recorded task.
+func Work() error {
+    if task.Env("ZURU_TEST_FAIL") == "1" {
+        return errors.New("boom")
+    }
+    return nil
+}
+`,
+	})
+	t.Chdir(dir)
+	t.Setenv("ZURU_TEST_FAIL", "1")
+	code, _ := runCLI(t, "run", "-f", "Alt.go", "Work")
+	if code != 1 {
+		t.Fatalf("initial exit code = %d, want 1", code)
+	}
+
+	t.Setenv("ZURU_TEST_FAIL", "0")
+	code, events := runCLI(t, "run", "--rerun-failed", "last")
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+	start := eventsOfType(events, "run.start")[0]
+	files := start.Data["files"].([]any)
+	if len(files) != 1 || files[0] != filepath.Join(dir, "Alt.go") {
+		t.Fatalf("rerun files = %#v, want recorded Alt.go under %s", files, dir)
+	}
+}
+
 func TestRerunFailedWithoutFailuresRunsNoTasks(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

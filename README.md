@@ -68,7 +68,7 @@ Rerun the outermost failed task invocations from a stored run, with their typed 
 zuru run --rerun-failed last
 ```
 
-`--rerun-failed` cannot be combined with explicit task selection. It starts a fresh run rather than replaying dependency completion state, so dependencies needed by a selected task may run again.
+`--rerun-failed` cannot be combined with explicit task selection. Without `-f`, it reuses the file set recorded in the source run; explicit `-f` overrides that file set. It starts a fresh run rather than replaying dependency completion state, so dependencies needed by a selected task may run again.
 
 ## Quiet execution
 

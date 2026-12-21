@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 
 	"github.com/podhmo/zuru/internal/runner"
 )
@@ -13,6 +14,8 @@ type rerunEventData struct {
 	Args                []any  `json:"args"`
 	Status              string `json:"status"`
 	RunRecordIncomplete bool   `json:"run_record_incomplete"`
+	Files               []any  `json:"files"`
+	InvocationCWD       string `json:"invocation_cwd"`
 }
 
 type rerunEvent struct {
@@ -27,11 +30,23 @@ type rerunInvocation struct {
 	args []any
 }
 
+type rerunPlan struct {
+	specs []runner.TaskSpec
+	files []string
+}
+
 func scanRerunFailedTasks(path string) ([]runner.TaskSpec, error) {
+	plan, err := scanRerunPlan(path)
+	return plan.specs, err
+}
+
+func scanRerunPlan(path string) (rerunPlan, error) {
+	plan := rerunPlan{}
 	parentBySpan := map[string]string{}
 	starts := map[string]rerunInvocation{}
 	failed := map[string]bool{}
 	failedOrder := []string{}
+	sawRunStart := false
 	sawRunEnd := false
 	err := readStoredEventLines(path, func(line []byte, lineNumber int) error {
 		var ev rerunEvent
@@ -44,6 +59,14 @@ func scanRerunFailedTasks(path string) ([]runner.TaskSpec, error) {
 			parentBySpan[ev.SpanID] = ev.ParentSpanID
 		}
 		switch ev.Type {
+		case "run.start":
+			if !sawRunStart {
+				sawRunStart = true
+				plan.files = rerunSourceFiles(ev.Data.Files, ev.Data.InvocationCWD)
+				if len(plan.files) != len(ev.Data.Files) {
+					return fmt.Errorf("%s:%d: run.start files must be strings", path, lineNumber)
+				}
+			}
 		case "task.start":
 			if ev.SpanID != "" && ev.Data.Name != "" {
 				args := append([]any(nil), ev.Data.Args...)
@@ -68,21 +91,38 @@ func scanRerunFailedTasks(path string) ([]runner.TaskSpec, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return plan, err
+	}
+	if !sawRunStart {
+		return plan, fmt.Errorf("%s: run record lacks run.start; refusing to derive reruns from it", path)
 	}
 	if !sawRunEnd {
-		return nil, fmt.Errorf("%s: run record lacks terminal run.end; refusing to derive reruns from it", path)
+		return plan, fmt.Errorf("%s: run record lacks terminal run.end; refusing to derive reruns from it", path)
 	}
 
-	specs := []runner.TaskSpec{}
 	for _, spanID := range failedOrder {
 		if hasFailedTaskAncestor(spanID, parentBySpan, failed) {
 			continue
 		}
 		inv := starts[spanID]
-		specs = append(specs, runner.TaskSpec{Name: inv.name, Args: append([]any(nil), inv.args...)})
+		plan.specs = append(plan.specs, runner.TaskSpec{Name: inv.name, Args: append([]any(nil), inv.args...)})
 	}
-	return specs, nil
+	return plan, nil
+}
+
+func rerunSourceFiles(files []any, invocationCWD string) []string {
+	out := make([]string, 0, len(files))
+	for _, raw := range files {
+		file, ok := raw.(string)
+		if !ok {
+			continue
+		}
+		if file != "" && !filepath.IsAbs(file) && invocationCWD != "" {
+			file = filepath.Join(invocationCWD, file)
+		}
+		out = append(out, file)
+	}
+	return out
 }
 
 func rerunJSONValue(v any) any {

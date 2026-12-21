@@ -11,7 +11,7 @@
 
 ## 2026-12-22: rerun-failed failure boundary
 
-**決定:** `zuru run --rerun-failed run_id|last` は source run record を新しい run record 作成前に読み、`status:error` で終わった task invocation のうち failed ancestor task を持たない outermost task だけを explicit task として元の完了順に再実行する。引数は `task.start.data.args` の canonical JSON array から復元する。dependency の dedup key は process 内の function identity を含むため、別 process の rerun で portable な identity として使わない。positional task や `--task-json` との併用は usage error、失敗がない場合は no-op success、incomplete record や terminal `run.end` を持たない record は rerun refusal とする。
+**決定:** `zuru run --rerun-failed run_id|last` は source run record を新しい run record 作成前に読み、`status:error` で終わった task invocation のうち failed ancestor task を持たない outermost task だけを explicit task として元の完了順に再実行する。引数は `task.start.data.args` の canonical JSON array から復元する。dependency の dedup key は process 内の function identity を含むため、別 process の rerun で portable な identity として使わない。`-f` 未指定なら source record の file set を復元し、明示された `-f` は override とする。positional task や `--task-json` との併用は usage error、失敗がない場合は no-op success、incomplete record や terminal `run.end` を持たない record は rerun refusal とする。
 
 **理由:** dependency が失敗すると caller task も通常 failure になるため、すべての failed span を独立に再起動すると同じ依存仕事を重複実行し得る。outermost failed task を選ぶと task body と dependency graph の文脈を保ち、並行する独立した failure はそれぞれ残せる。一方で、過去 run の dependency 完了状態や副作用を安全に復元する mechanism はないため、failed leaf だけを実行して caller の後続処理を省略するより、明示した failure boundary ごと再実行する方が一貫している。`task.F` の bound args は canonical event で復元できるが、dedup key 自体は新 process で同じ function を指せない。
 
