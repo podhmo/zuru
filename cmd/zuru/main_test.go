@@ -132,6 +132,13 @@ func runCLI(t *testing.T, args ...string) (int, []testEvent) {
 	return code, decodeEvents(t, buf.Bytes())
 }
 
+func runCLIOutput(t *testing.T, args ...string) (int, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	code := runMain(context.Background(), args, &buf)
+	return code, buf.String()
+}
+
 func TestListUsesExplicitFileSet(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
@@ -2392,15 +2399,14 @@ func TestDoctorReportsToolingGuidance(t *testing.T) {
 }
 
 func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
-	code, events := runCLI(t, "help")
+	code, output := runCLIOutput(t, "help")
 	if code != 0 {
 		t.Fatalf("help exit code = %d", code)
 	}
-	helps := eventsOfType(events, "help")
-	if len(helps) != 1 {
-		t.Fatalf("help events = %d", len(helps))
+	text := output
+	if strings.HasPrefix(text, "{") || strings.Contains(text, `"type":"help"`) {
+		t.Fatalf("help should be plain text, got:\n%s", text)
 	}
-	text := helps[0].Data["text"].(string)
 	for _, want := range []string{
 		"stdin and explicit env are stored only as digests",
 		"non-rewindable streaming stdin is a strict replay error",
@@ -2421,6 +2427,8 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"[]string parameters require --task-json",
 		"explicitly named files load even when build tags would exclude them",
 		"zuru_revision, zuru_revision_time, and zuru_revision_dirty",
+		"--format text or ZURU_REPORT_FORMAT=text",
+		"Help output is always plain text",
 	} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("help lacks %q:\n%s", want, text)
@@ -2430,12 +2438,12 @@ func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 
 func TestConventionalHelpAndVersionFlags(t *testing.T) {
 	for _, arg := range []string{"--help", "-h"} {
-		code, events := runCLI(t, arg)
+		code, output := runCLIOutput(t, arg)
 		if code != 0 {
 			t.Fatalf("%s exit code = %d", arg, code)
 		}
-		if got := len(eventsOfType(events, "help")); got != 1 {
-			t.Fatalf("%s help events = %d", arg, got)
+		if !strings.Contains(output, "Usage:") || strings.HasPrefix(output, "{") {
+			t.Fatalf("%s should print plain help, got %q", arg, output)
 		}
 	}
 
@@ -2446,6 +2454,177 @@ func TestConventionalHelpAndVersionFlags(t *testing.T) {
 	versions := eventsOfType(events, "version")
 	if len(versions) != 1 || versions[0].Data["zuru"] == "" {
 		t.Fatalf("version event mismatch: %#v", events)
+	}
+}
+
+func TestTextOutputFormatRun(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "fmt"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default produces human-readable output.
+func Default() error {
+    fmt.Println("hello")
+    task.Log("semantic fact")
+    return task.Run("sh", "-c", "printf 'command output\\n'")
+}
+`,
+	})
+	code, output := runCLIOutput(t, "run", "--format=text", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d, output=%q", code, output)
+	}
+	for _, want := range []string{"==> Default\n", "hello\n", "semantic fact\n", "$ sh -c", "command output\n"} {
+		if !strings.Contains(output, want) {
+			t.Fatalf("text output lacks %q:\n%s", want, output)
+		}
+	}
+	if strings.Contains(output, `"type"`) || strings.Contains(output, "run.start") {
+		t.Fatalf("text output contains JSONL/event metadata:\n%s", output)
+	}
+}
+
+func TestTextOutputFormatListFromEnvironment(t *testing.T) {
+	t.Setenv("ZURU_REPORT_FORMAT", "text")
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Build builds it.
+func Build() {}
+
+// Deploy deploys it.
+func Deploy(env string, replicas int) {}
+`,
+	})
+	code, output := runCLIOutput(t, "list", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("exit code = %d, output=%q", code, output)
+	}
+	if !strings.Contains(output, "Build()  builds it.\n") || !strings.Contains(output, "Deploy(env string, replicas int)  deploys it.\n") {
+		t.Fatalf("text list output mismatch:\n%s", output)
+	}
+}
+
+func TestOutputFormatFlagBeforeCommand(t *testing.T) {
+	code, output := runCLIOutput(t, "--format", "text", "version")
+	if code != 0 {
+		t.Fatalf("exit code = %d, output=%q", code, output)
+	}
+	if !strings.HasPrefix(output, "zuru ") || !strings.Contains(output, "\nminigo ") {
+		t.Fatalf("text version output mismatch: %q", output)
+	}
+}
+
+func TestExplicitJSONLOutputFormat(t *testing.T) {
+	code, events := runCLI(t, "--format=jsonl", "version")
+	if code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	if len(eventsOfType(events, "version")) != 1 {
+		t.Fatalf("version events = %#v", events)
+	}
+}
+
+func TestInvalidOutputFormatIsUsageErrorInJSONL(t *testing.T) {
+	code, events := runCLI(t, "run", "--format=yaml")
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 {
+		t.Fatalf("error events = %#v", errs)
+	}
+	errObj := errs[0].Data["error"].(map[string]any)
+	if errObj["kind"] != "usage" || !strings.Contains(errObj["message"].(string), "format") {
+		t.Fatalf("format error mismatch: %#v", errObj)
+	}
+}
+
+func TestTextOutputFormatDoesNotDuplicateCommandError(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Fail runs a failing command.
+func Fail() error { return task.Sh("echo out; exit 7") }
+`,
+	})
+	code, output := runCLIOutput(t, "run", "--format=text", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1; output=%q", code, output)
+	}
+	if got := strings.Count(output, "exit status 7"); got != 1 {
+		t.Fatalf("command error occurrence count = %d, want 1:\n%s", got, output)
+	}
+}
+
+func TestQuietTextRunKeepsJSONLDiagnosticLog(t *testing.T) {
+	useQuietLogDir(t)
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "errors"
+
+// Fail fails.
+func Fail() error { return errors.New("boom") }
+`,
+	})
+	code, output := runCLIOutput(t, "run", "--quiet", "--format=text", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1; output=%q", code, output)
+	}
+	if strings.Contains(output, `"type"`) || !strings.Contains(output, "error[task]: boom") {
+		t.Fatalf("quiet text output mismatch:\n%s", output)
+	}
+	const prefix = "diagnostic log: "
+	at := strings.Index(output, prefix)
+	if at == -1 {
+		t.Fatalf("quiet text output lacks diagnostic log path:\n%s", output)
+	}
+	logPath := strings.TrimSpace(output[at+len(prefix):])
+	contents, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("diagnostic log is not readable: %v", err)
+	}
+	logEvents := decodeEvents(t, contents)
+	if len(eventsOfType(logEvents, "run.start")) != 1 || len(eventsOfType(logEvents, "task.start")) != 1 {
+		t.Fatalf("diagnostic log is not the full JSONL stream: %#v", logEvents)
+	}
+}
+
+func TestExplicitOutputFormatOverridesInvalidEnvironment(t *testing.T) {
+	t.Setenv("ZURU_REPORT_FORMAT", "yaml")
+	code, output := runCLIOutput(t, "--format", "text", "version")
+	if code != 0 {
+		t.Fatalf("exit code = %d, output=%q", code, output)
+	}
+	if !strings.HasPrefix(output, "zuru ") {
+		t.Fatalf("text version output mismatch: %q", output)
+	}
+}
+
+func TestInvalidEnvironmentOutputFormatIsUsageErrorInJSONL(t *testing.T) {
+	t.Setenv("ZURU_REPORT_FORMAT", "yaml")
+	code, events := runCLI(t, "version")
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2", code)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 || !strings.Contains(errs[0].Data["error"].(map[string]any)["message"].(string), "ZURU_REPORT_FORMAT") {
+		t.Fatalf("environment format error mismatch: %#v", events)
 	}
 }
 
