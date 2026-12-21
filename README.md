@@ -60,7 +60,7 @@ zuru show last --failed
 zuru show -f subdir/Taskfile.go run-0123456789abcdef --task Build
 ```
 
-Without filters, `zuru show` writes the stored events in their original order. `--task` selects every invocation of that task and its descendant spans; `--failed` selects failure spans from `failure_digest` and their descendant output. On a successful run, `zuru show last --failed` prints nothing. `--format text` renders the same selection lossily for humans.
+Without filters, `zuru show` writes the stored events in their original order. `--task` selects every invocation of that task and its descendant spans; `--failed` selects failure spans from `failure_digest` and their descendant output. When no task or command span failed, `zuru show last --failed` prints nothing. `--format text` renders the same selection lossily for humans.
 
 ## Quiet execution
 
