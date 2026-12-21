@@ -2,6 +2,7 @@ package runner
 
 import (
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/podhmo/minigo/runtime"
@@ -124,9 +125,7 @@ func (o effectObservation) finish(r *Runner, status string, err error) {
 		"coverage":    selectedOSEffectCoverage,
 	}
 	if err != nil {
-		for k, v := range events.ErrorDataWithTrap("effect", o.op, err, "") {
-			data[k] = v
-		}
+		maps.Copy(data, events.ErrorDataWithTrap("effect", o.op, err, ""))
 	}
 	r.emitter.EmitContext("effect.end", o.spanID, o.parent, o.task, data)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -363,8 +364,7 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		"stderr_bytes": stderrBytes,
 	}
 	if err != nil {
-		var ee *exec.ExitError
-		if errors.As(err, &ee) {
+		if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 			data["exit_code"] = ee.ExitCode()
 		}
 		if c.replay != nil {
@@ -374,13 +374,10 @@ func (c *observedCmd) emitEnd(err error, stdoutBytes int64) {
 		if cancelled {
 			kind = "cancelled"
 		}
-		var re *replayError
-		if errors.As(err, &re) {
+		if _, ok := errors.AsType[*replayError](err); ok {
 			kind = "replay"
 		}
-		for k, v := range events.ErrorData(kind, strings.Join(c.Args, " "), err) {
-			data[k] = v
-		}
+		maps.Copy(data, events.ErrorData(kind, strings.Join(c.Args, " "), err))
 	} else if !c.ctrl.dryRun {
 		data["exit_code"] = 0
 	}

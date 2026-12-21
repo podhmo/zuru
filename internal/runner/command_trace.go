@@ -209,8 +209,7 @@ func exitCodeOf(err error) (int, bool) {
 	if err == nil {
 		return 0, true
 	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
+	if ee, ok := errors.AsType[*exec.ExitError](err); ok {
 		return ee.ExitCode(), true
 	}
 	return -1, false

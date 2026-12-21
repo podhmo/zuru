@@ -246,8 +246,7 @@ func errValue(err error) runtime.Value {
 }
 
 func errOf(err error) (runtime.Value, error) {
-	var ae *argError
-	if errors.As(err, &ae) {
+	if ae, ok := errors.AsType[*argError](err); ok {
 		return nil, ae
 	}
 	if err != nil {

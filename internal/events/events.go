@@ -160,8 +160,7 @@ func ErrorData(kind, operation string, err error) map[string]any {
 
 func ErrorDataWithTrap(kind, operation string, err error, trapCode string) map[string]any {
 	obj := ErrorObject{Kind: kind, Message: errString(err), TrapCode: trapCode}
-	var exitReq *runtime.ExitRequest
-	if errors.As(err, &exitReq) {
+	if exitReq, ok := errors.AsType[*runtime.ExitRequest](err); ok {
 		code := exitReq.Code
 		obj.RequestedExitCode = &code
 	}

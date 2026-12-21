@@ -353,8 +353,8 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 			opts.positionals = append(opts.positionals, a)
 			if cmd == "run" {
 				name, targs := a, []string(nil)
-				if j := strings.IndexByte(a, ':'); j >= 0 {
-					name, targs = a[:j], strings.Split(a[j+1:], ",")
+				if before, after, ok := strings.Cut(a, ":"); ok {
+					name, targs = before, strings.Split(after, ",")
 				}
 				args := make([]any, len(targs))
 				for i, arg := range targs {

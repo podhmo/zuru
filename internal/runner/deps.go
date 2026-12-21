@@ -3,6 +3,7 @@ package runner
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -181,8 +182,7 @@ func (r *Runner) deps(v runtime.VMCaller, args []runtime.Value) (runtime.Value, 
 			}
 			if !matched {
 				for _, st := range states {
-					var exitErr *exitError
-					if errors.As(st.err, &exitErr) {
+					if _, ok := errors.AsType[*exitError](st.err); ok {
 						firstErr = st.err
 						firstLabel = st.label
 						break
@@ -261,9 +261,7 @@ func (r *Runner) callDependency(v runtime.VMCaller, inv invocation, fn runtime.V
 	}
 	data := map[string]any{"status": status, "duration_ms": events.DurationMS(start)}
 	if err != nil {
-		for k, v := range errorEventData(r.ctx, "task", inv.task, err) {
-			data[k] = v
-		}
+		maps.Copy(data, errorEventData(r.ctx, "task", inv.task, err))
 	}
 	r.emitter.EmitContext("task.end", inv.spanID, inv.parent, inv.task, data)
 	return res, err
@@ -298,12 +296,13 @@ func depOf(a runtime.Value) (runtime.Value, []runtime.Value, string, string) {
 	switch x := a.(type) {
 	case *runtime.GoValue:
 		if c, ok := x.V.(taskCall); ok {
-			key := fmt.Sprintf("%p", c.fn)
+			var key strings.Builder
+			key.WriteString(fmt.Sprintf("%p", c.fn))
 			for _, a := range c.args {
 				s := strOf(a)
-				key += fmt.Sprintf("|%d:%s", len(s), s)
+				key.WriteString(fmt.Sprintf("|%d:%s", len(s), s))
 			}
-			return c.fn, c.args, key, depLabel(c.fn)
+			return c.fn, c.args, key.String(), depLabel(c.fn)
 		}
 	case *runtime.Function:
 		return x, nil, fmt.Sprintf("%p", x), x.Name

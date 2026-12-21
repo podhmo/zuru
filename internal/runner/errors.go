@@ -74,52 +74,40 @@ func ClassifyError(ctx context.Context, err error, defaultKind string) (kind, tr
 	if isCancellation(ctx, err) {
 		return "cancelled", ""
 	}
-	var classified *classifiedError
-	if errors.As(err, &classified) {
+	if classified, ok := errors.AsType[*classifiedError](err); ok {
 		return classified.kind, classified.trapCode
 	}
-	var usage *UsageError
-	if errors.As(err, &usage) {
+	if _, ok := errors.AsType[*UsageError](err); ok {
 		return "usage", ""
 	}
-	var dep *dependencyError
-	if errors.As(err, &dep) {
+	if _, ok := errors.AsType[*dependencyError](err); ok {
 		return "dependency", ""
 	}
-	var taskExit *exitError
-	if errors.As(err, &taskExit) {
+	if _, ok := errors.AsType[*exitError](err); ok {
 		return "exit", ""
 	}
-	var exitReq *runtime.ExitRequest
-	if errors.As(err, &exitReq) {
+	if _, ok := errors.AsType[*runtime.ExitRequest](err); ok {
 		return "exit", ""
 	}
-	var replay *replayError
-	if errors.As(err, &replay) {
+	if _, ok := errors.AsType[*replayError](err); ok {
 		return "replay", ""
 	}
-	var effect *effectError
-	if errors.As(err, &effect) {
+	if _, ok := errors.AsType[*effectError](err); ok {
 		return "effect", ""
 	}
-	var command *commandError
-	if errors.As(err, &command) {
+	if _, ok := errors.AsType[*commandError](err); ok {
 		return "command", ""
 	}
-	var replayExit exitStatusError
-	if errors.As(err, &replayExit) {
+	if _, ok := errors.AsType[exitStatusError](err); ok {
 		return "command", ""
 	}
-	var exitErr *exec.ExitError
-	if errors.As(err, &exitErr) {
+	if _, ok := errors.AsType[*exec.ExitError](err); ok {
 		return "command", ""
 	}
-	var trap *runtime.Trap
-	if errors.As(err, &trap) {
+	if trap, ok := errors.AsType[*runtime.Trap](err); ok {
 		return "trap", string(trap.StableCode())
 	}
-	var scriptPanic *runtime.Panic
-	if errors.As(err, &scriptPanic) {
+	if _, ok := errors.AsType[*runtime.Panic](err); ok {
 		return "panic", ""
 	}
 	return defaultKind, ""

@@ -31,7 +31,7 @@ type testEvent struct {
 func decodeEvents(t *testing.T, b []byte) []testEvent {
 	t.Helper()
 	var out []testEvent
-	for _, line := range bytes.Split(bytes.TrimSpace(b), []byte("\n")) {
+	for line := range bytes.SplitSeq(bytes.TrimSpace(b), []byte("\n")) {
 		if len(line) == 0 {
 			continue
 		}
@@ -1411,7 +1411,7 @@ var n int
 func Default() { n++; task.Log("n", n) }
 `,
 	})
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
 		if code != 0 {
 			t.Fatalf("run %d exit code = %d", i, code)
@@ -2204,7 +2204,7 @@ func Default() error {
 	if len(logs) != 1 || logs[0].Data["message"] != "roles a b" {
 		t.Fatalf("record roles mismatch: %#v", logs)
 	}
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		code, events = runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--replay-commands", trace)
 		if code != 0 {
 			t.Fatalf("replay %d exit code = %d", i, code)
@@ -2620,11 +2620,11 @@ func Fail() error { return errors.New("boom") }
 func diagnosticLogPathFromTextOutput(t *testing.T, output string) string {
 	t.Helper()
 	const prefix = "diagnostic log: "
-	at := strings.Index(output, prefix)
-	if at == -1 {
+	_, after, ok := strings.Cut(output, prefix)
+	if !ok {
 		t.Fatalf("text output lacks diagnostic log path:\n%s", output)
 	}
-	return strings.TrimSpace(output[at+len(prefix):])
+	return strings.TrimSpace(after)
 }
 
 func TestTextRunKeepsJSONLDiagnosticLogOnFailure(t *testing.T) {

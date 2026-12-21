@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -295,8 +296,7 @@ func (r *Runner) RunTask(ctx context.Context, spec TaskSpec) error {
 		defaultKind = "task"
 	}
 	if obs, ok := exitScope.request(); ok {
-		var exitErr *exitError
-		if !errors.As(err, &exitErr) {
+		if _, ok := errors.AsType[*exitError](err); !ok {
 			err = newExitError(obs.code)
 		}
 	}
@@ -315,9 +315,7 @@ func (r *Runner) RunTask(ctx context.Context, spec TaskSpec) error {
 	kind, trapCode := "", ""
 	if err != nil {
 		kind, trapCode = ClassifyError(ctx, err, defaultKind)
-		for k, v := range events.ErrorDataWithTrap(kind, spec.Name, err, trapCode) {
-			data[k] = v
-		}
+		maps.Copy(data, events.ErrorDataWithTrap(kind, spec.Name, err, trapCode))
 	}
 	r.emitter.EmitContext("task.end", spanID, "", spec.Name, data)
 	if err != nil {
