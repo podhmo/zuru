@@ -53,6 +53,15 @@ ZURU_REPORT_FORMAT=text zuru run
 
 Each `zuru run` stores the full JSONL event stream in `.zuru/runs/<run_id>.jsonl` under the Taskfile directory, including runs whose stdout is quiet or text-rendered. The terminal `run.end` event includes `run_record_path` and, for failed tasks or commands, a compact `failure_digest` with span ids and stderr tails. Records persist after successful runs and may contain command or script output verbatim, including secrets. zuru creates `.zuru/runs/.gitignore` to keep them out of git by default; records are written with owner-only permissions.
 
+Query a stored run without starting a new one:
+
+```sh
+zuru show last --failed
+zuru show -f subdir/Taskfile.go run-0123456789abcdef --task Build
+```
+
+Without filters, `zuru show` writes the stored events in their original order. `--task` selects every invocation of that task and its descendant spans; `--failed` selects failure spans from `failure_digest` and their descendant output. On a successful run, `zuru show last --failed` prints nothing. `--format text` renders the same selection lossily for humans.
+
 ## Quiet execution
 
 For side-effect-only runs where the realtime JSONL event stream is not consumed, use `--quiet` (or `-q`):
