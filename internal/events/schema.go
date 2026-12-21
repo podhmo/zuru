@@ -17,7 +17,7 @@ type TaskParam struct {
 // TaskInfo is the canonical machine-readable description of a discovered task.
 type TaskInfo struct {
 	Name         string         `json:"name"`
-	Params       []TaskParam    `json:"params"`
+	Params       []TaskParam    `json:"params" jsonschema:"nullable"`
 	ParamsSchema map[string]any `json:"params_schema"`
 	Doc          string         `json:"doc,omitempty"`
 	File         string         `json:"file,omitempty"`

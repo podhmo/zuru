@@ -122,6 +122,9 @@ package main
 
 import "errors"
 
+// Default has no arguments.
+func Default() error { return nil }
+
 // Deploy has typed arguments.
 func Deploy(env string, replicas int, dryRun bool) error { return errors.New("boom") }
 `,
@@ -132,12 +135,26 @@ func Deploy(env string, replicas int, dryRun bool) error { return errors.New("bo
 		t.Fatalf("list exit code = %d: %#v", code, events)
 	}
 	infos := eventsOfType(events, "task.info")
-	if len(infos) != 1 {
+	if len(infos) != 2 {
 		t.Fatalf("task.info count = %d", len(infos))
 	}
-	paramsSchema, ok := infos[0].Data["params_schema"].(map[string]any)
+	var deploy testEvent
+	for _, info := range infos {
+		if info.Data["name"] == "Deploy" {
+			deploy = info
+		}
+		if info.Data["name"] == "Default" {
+			if _, hasDoc := info.Data["doc"]; !hasDoc {
+				t.Fatalf("zero-arg task.info lacks doc key: %#v", info.Data)
+			}
+		}
+	}
+	if deploy.Data == nil {
+		t.Fatalf("Deploy task.info missing: %#v", infos)
+	}
+	paramsSchema, ok := deploy.Data["params_schema"].(map[string]any)
 	if !ok || paramsSchema["additionalProperties"] != false {
-		t.Fatalf("params_schema mismatch: %#v", infos[0].Data)
+		t.Fatalf("params_schema mismatch: %#v", deploy.Data)
 	}
 	properties := paramsSchema["properties"].(map[string]any)
 	if properties["env"].(map[string]any)["type"] != "string" || properties["replicas"].(map[string]any)["type"] != "integer" || properties["dryRun"].(map[string]any)["type"] != "boolean" {
