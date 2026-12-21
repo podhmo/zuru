@@ -42,3 +42,9 @@ func Whoami() error {
 	task.Log("environment name", name)
 	return nil
 }
+
+// Join shows variadic string arguments.
+func Join(parts ...string) error {
+	task.Log("variadic parts", parts)
+	return nil
+}

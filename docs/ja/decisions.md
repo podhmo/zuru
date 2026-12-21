@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-21: examples HTML は GitHub Pages artifact deploy で公開する
+
+**決定:** `examples/` の static HTML site は repository に生成物を commit せず、`main` への push 時に workflow が `scripts/examples-html.sh` を実行して Pages artifact として deploy する。renderer は Markdown/static-site dependency を持たない `internal/tool/examplesite` とし、README、source、curated command capture から生成する。capture は人間向けに `ZURU_REPORT_FORMAT=text` を使うが、machine-readable contract の canonical form は JSONL のままとする。custom domain、versioned archive、external static hosting dependency は持たない。
+
+**理由:** examples は実行して観測することが主な学習経路なので、source だけでなく実行結果を並べた方が読者が event の意味を判断しやすい。一方、JSONL をそのまま掲載すると envelope や metadata が多く、人間が流れを読みにくい。text capture は lossy presentation に過ぎないため、README と examples 側の JSONL-first contract を置き換えない。生成 HTML を commit しないのは、実行結果や絶対 path 相当の表現が変わるたびに review noise が出るためである。
+
+**影響:** `examples/**` に加え、capture 対象の CLI/runtime (`cmd/**`、`internal/**`、`task/**`) や dependency version (`go.mod`、`go.sum`)、`scripts/examples-html.sh`、workflow の変更が Pages を更新する。GitHub Pages の初回有効化は `GITHUB_TOKEN` から行えないため、repository settings で source を `GitHub Actions` にする一度だけの設定が必要である。site 上の transient timestamp、run ID、temporary path は読みやすさのために normalized representation とし、byte-for-byte の raw log ではない。
+
+**証拠:** [`scripts/examples-html.sh`](../../scripts/examples-html.sh)、[`internal/tool/examplesite`](../../internal/tool/examplesite/)、[examples workflow](../../.github/workflows/examples-pages.yml)
+
 ## 2026-12-21: canonical help/version command display
 
 **決定:** `zuru help` / `zuru version` を canonical command として usage に表示する。`--help` / `-h` / `--version` は conventional alias として受理するが hidden alias とし、help や README などの canonical usage には表示しない。short help の Output format 節は default JSONL、text selection、flag precedence に絞り、diagnostic log などの詳細は long help に委ねる。

@@ -8,6 +8,7 @@ Intentional failure demos for learning zuru's structured error classification. R
 zuru run TaskError
 zuru run CommandError
 zuru run DependencyError
+zuru run ExitError
 zuru run CycleA
 zuru run MissingTask
 ```
@@ -19,6 +20,7 @@ Expected broad results:
 | `TaskError` | `task` | 1 | task body returned an error |
 | `CommandError` | `command` | 1 | subprocess exited with status 7 |
 | `DependencyError` | `dependency` | 1 | dependency failure propagates after started siblings drain |
+| `ExitError` | `exit` | 1 | script `os.Exit` is normalized as a task failure |
 | `CycleA` | `dependency` | 1 | dependency cycle detection |
 | `MissingTask` | `usage` | 2 | task selection/invocation mistake |
 
