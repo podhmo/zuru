@@ -848,6 +848,48 @@ func Default() {}
 	}
 }
 
+func TestQuietRunRecordCreateFailureKeepsDiagnosticLog(t *testing.T) {
+	useDiagnosticLogDir(t)
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default succeeds.
+func Default() {}
+`,
+	})
+	old := createRunRecord
+	createRunRecord = func(_, _ string) (eventLogFile, error) {
+		return nil, errors.New("run record unavailable")
+	}
+	t.Cleanup(func() { createRunRecord = old })
+
+	code, events := runCLI(t, "run", "--quiet", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3: %#v", code, events)
+	}
+	if len(events) != 2 || events[0].Type != "error" || events[1].Type != "run.end" {
+		t.Fatalf("quiet create failure event types mismatch: %#v", events)
+	}
+	errObj := events[0].Data["error"].(map[string]any)
+	if errObj["kind"] != "internal" || errObj["operation"] != "create run record" {
+		t.Fatalf("run record create error mismatch: %#v", errObj)
+	}
+	logPath, ok := events[1].Data["diagnostic_log_path"].(string)
+	if !ok || logPath == "" {
+		t.Fatalf("quiet create failure lacks diagnostic_log_path: %#v", events[1].Data)
+	}
+	contents, err := os.ReadFile(logPath)
+	if err != nil {
+		t.Fatalf("diagnostic log is not readable: %v", err)
+	}
+	logEvents := decodeEvents(t, contents)
+	if len(eventsOfType(logEvents, "run.start")) != 1 {
+		t.Fatalf("diagnostic log lacks run.start: %#v", logEvents)
+	}
+}
+
 func TestQuietUsageErrorStaysQuiet(t *testing.T) {
 	useDiagnosticLogDir(t)
 	code, events := runCLI(t, "run", "--quiet", "--unknown")

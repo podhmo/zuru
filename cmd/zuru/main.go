@@ -128,11 +128,8 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 			_ = runRecord.Close()
 		}
 	}()
-	setupDiagnosticLog := func(suppressStdout bool) error {
+	setupDiagnosticLog := func() error {
 		if diagnosticLog != nil {
-			if suppressStdout {
-				emitter.SetFilter(quietEventFilter)
-			}
 			return nil
 		}
 		f, err := createDiagnosticLog()
@@ -142,16 +139,16 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		diagnosticLog = f
 		diagnosticLogPath = f.Name()
 		mirror.setDiagnostic(f)
-		if suppressStdout {
-			emitter.SetFilter(quietEventFilter)
-		}
 		return nil
 	}
 	setupModeDiagnosticLog := func(suppressStdout bool) error {
+		if suppressStdout {
+			emitter.SetFilter(quietEventFilter)
+		}
 		if outputFormat != zuruevents.FormatText && !suppressStdout {
 			return nil
 		}
-		return setupDiagnosticLog(suppressStdout)
+		return setupDiagnosticLog()
 	}
 	setupRunRecord := func(files []string) error {
 		if runRecord != nil {
@@ -230,16 +227,19 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		writeHelp(stdout, opts.longHelp)
 		return 0
 	}
+	diagnosticSetupErr := setupModeDiagnosticLog(opts.quiet)
+	var runRecordSetupErr error
 	if cmd == "run" {
-		if err := setupRunRecord(opts.files); err != nil {
-			emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
-			emitter.Emit("error", zuruevents.ErrorData("internal", "create run record", err))
-			return finishRun("error", 3, 0, 0, 0)
-		}
+		runRecordSetupErr = setupRunRecord(opts.files)
 	}
-	if err := setupModeDiagnosticLog(opts.quiet); err != nil {
+	if diagnosticSetupErr != nil || runRecordSetupErr != nil {
 		emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
-		emitter.Emit("error", zuruevents.ErrorData("internal", "create diagnostic log", err))
+		if diagnosticSetupErr != nil {
+			emitter.Emit("error", zuruevents.ErrorData("internal", "create diagnostic log", diagnosticSetupErr))
+		}
+		if runRecordSetupErr != nil {
+			emitter.Emit("error", zuruevents.ErrorData("internal", "create run record", runRecordSetupErr))
+		}
 		return finishRun("error", 3, 0, 0, 0)
 	}
 	emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
