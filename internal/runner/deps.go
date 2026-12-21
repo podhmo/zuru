@@ -256,8 +256,15 @@ func (r *Runner) callDependency(v runtime.VMCaller, inv invocation, fn runtime.V
 		}
 	}
 	status := "ok"
+	cancelled := isCancellation(r.ctx, err)
 	if err != nil {
 		status = "error"
+	}
+	if cancelled {
+		status = "cancelled"
+		if err == nil {
+			err = r.ctx.Err()
+		}
 	}
 	data := map[string]any{"status": status, "duration_ms": events.DurationMS(start)}
 	if err != nil {

@@ -1507,6 +1507,57 @@ func Default() { task.Deps(A) }
 	}
 }
 
+func TestCancellationClosesDependencyTaskAsCancelled(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Dep sleeps.
+func Dep() error { return task.Sh("sleep 5 & printf 'start\\n'; wait") }
+
+// Default runs the dependency.
+func Default() { task.Deps(Dep) }
+`,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &observedWriter{ch: make(chan struct{}), signal: []byte(`"type":"cmd.stdout"`)}
+	done := make(chan int, 1)
+	go func() { done <- runMain(ctx, []string{"run", "-f", filepath.Join(dir, "Taskfile.go")}, w) }()
+	select {
+	case <-w.ch:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cmd.stdout was not observed")
+	}
+	cancel()
+	var code int
+	select {
+	case code = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runMain did not finish promptly after cancellation")
+	}
+	if code != 130 {
+		t.Fatalf("exit code = %d, want 130", code)
+	}
+	events := decodeEvents(t, w.bytes())
+	var depEnd *testEvent
+	for i := range events {
+		if events[i].Type == "task.end" && events[i].Task == "Dep" {
+			depEnd = &events[i]
+		}
+	}
+	if depEnd == nil || depEnd.Data["status"] != "cancelled" {
+		t.Fatalf("dependency task.end missing or not cancelled: %#v", eventsOfType(events, "task.end"))
+	}
+	runEnd := eventsOfType(events, "run.end")[0]
+	if _, ok := runEnd.Data["failure_digest"]; ok {
+		t.Fatalf("cancelled run should omit failure_digest: %#v", runEnd.Data)
+	}
+}
+
 func TestCancellationClosesTaskCommandAndRun(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
