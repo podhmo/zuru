@@ -76,13 +76,7 @@ func eventValue(v runtime.Value) any {
 	case *runtime.Slice:
 		out := make([]any, 0, x.Len())
 		for i := int64(0); i < x.Len(); i++ {
-			var elem runtime.Value
-			if x.Virtual() {
-				elem = x.Zero
-			} else {
-				elem = x.Elems[int(i)]
-			}
-			out = append(out, eventValue(elem))
+			out = append(out, eventValue(x.Elem(i)))
 		}
 		return out
 	case runtime.Nil, *runtime.TypedNil, *runtime.IfaceNil:
@@ -107,13 +101,7 @@ func formatSlice(s *runtime.Slice) string {
 		if i > 0 {
 			out.WriteByte(' ')
 		}
-		var elem runtime.Value
-		if s.Virtual() {
-			elem = s.Zero
-		} else {
-			elem = s.Elems[int(i)]
-		}
-		out.WriteString(strOf(elem))
+		out.WriteString(strOf(s.Elem(i)))
 	}
 	out.WriteByte(']')
 	return out.String()
@@ -225,9 +213,12 @@ func runtimeBytes(v runtime.Value) ([]byte, error) {
 	case []byte:
 		return x, nil
 	case *runtime.Slice:
-		out := make([]byte, len(x.Elems))
-		for i, e := range x.Elems {
-			n, err := runtimeInt(e)
+		if b, ok := x.Bytes(); ok {
+			return append([]byte(nil), b...), nil
+		}
+		out := make([]byte, x.Len())
+		for i := int64(0); i < x.Len(); i++ {
+			n, err := runtimeInt(x.Elem(i))
 			if err != nil {
 				return nil, err
 			}

@@ -2,6 +2,7 @@
 
 ## To Be Implemented
 
+- [x] **minigo main の slice backing API 変更に追随する** — compact byte-slice backing により `runtime.Slice` の element representation が exported field ではなくなり、zuru が upstream main と compile できない。`runtime.NewSlice` / `Elem` / `Bytes` の public API へ移行し、dependency を upstream main pseudo-version に更新する。
 - [ ] **minigo filesystem effect hook / file facade に zuru を移行する** — [minigo#1570](https://github.com/podhmo/minigo/issues/1570) で upstream hook/facade が入ったら、returned handle method coverage を zuru facade duplicate なしに取得し、selected package-level patch の削除可否を検証する。raw fd / `SyscallConn` 経由は complete capture 対象にしない。証拠: [file handle effect boundary の比較](docs/sketch/ja/2026-12-20-file-handle-effect-boundary.md)。
 - [ ] **parallel dependency failure の opt-in fail-fast cancellation を検討する** — graceful drain は初期 default のままとし、subprocess tree cancellation を dependency failure policy に再利用できるかを検証する。script goroutine を task-local error attribution を保って止める minigo upstream API がない限り default にはしない。証拠: [parallel dependency failure semantics の比較](docs/sketch/ja/2026-12-20-dependency-failure-semantics.md)。
 - [x] **dry-run/replay semantics を canonical surface に明示する** — `task.Output` は dry-run で空文字を返し output-dependent branch が変わり得るが `go doc` になく、command replay が subprocess の filesystem side effect を再生しないことも help にない。writer API reference と CLI help の対応箇所へ追記する。証拠: [bare binary exploration run2](docs/sketch/ja/2026-12-20-bare-binary-exploration-run2.md)。
