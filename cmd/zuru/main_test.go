@@ -1061,6 +1061,47 @@ func TestScanRerunFailedTasksRejectsRecordWithoutRunEnd(t *testing.T) {
 	}
 }
 
+func TestScanRerunFailedTasksRejectsInconsistentRecords(t *testing.T) {
+	tests := []struct {
+		name     string
+		contents string
+		want     string
+	}{
+		{
+			name: "duplicate run start",
+			contents: "{\"type\":\"run.start\",\"run_id\":\"a\",\"data\":{\"files\":[]}}\n" +
+				"{\"type\":\"run.start\",\"run_id\":\"a\",\"data\":{\"files\":[]}}\n" +
+				"{\"type\":\"run.end\",\"run_id\":\"a\",\"data\":{}}\n",
+			want: "duplicate run.start",
+		},
+		{
+			name: "event after run end",
+			contents: "{\"type\":\"run.start\",\"run_id\":\"a\",\"data\":{\"files\":[]}}\n" +
+				"{\"type\":\"run.end\",\"run_id\":\"a\",\"data\":{}}\n" +
+				"{\"type\":\"run.start\",\"run_id\":\"b\",\"data\":{\"files\":[]}}\n",
+			want: "after terminal run.end",
+		},
+		{
+			name: "mixed run id",
+			contents: "{\"type\":\"run.start\",\"run_id\":\"a\",\"data\":{\"files\":[]}}\n" +
+				"{\"type\":\"task.start\",\"run_id\":\"b\",\"span_id\":\"s1\",\"data\":{\"name\":\"Build\",\"args\":[]}}\n" +
+				"{\"type\":\"run.end\",\"run_id\":\"a\",\"data\":{}}\n",
+			want: "mixes run ids",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "run.jsonl")
+			if err := os.WriteFile(path, []byte(tc.contents), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := scanRerunFailedTasks(path); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("scan error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestShowOutputsStoredRun(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

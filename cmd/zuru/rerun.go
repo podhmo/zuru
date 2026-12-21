@@ -20,6 +20,7 @@ type rerunEventData struct {
 
 type rerunEvent struct {
 	Type         string         `json:"type"`
+	RunID        string         `json:"run_id"`
 	SpanID       string         `json:"span_id"`
 	ParentSpanID string         `json:"parent_span_id"`
 	Data         rerunEventData `json:"data"`
@@ -48,6 +49,7 @@ func scanRerunPlan(path string) (rerunPlan, error) {
 	failedOrder := []string{}
 	sawRunStart := false
 	sawRunEnd := false
+	runID := ""
 	err := readStoredEventLines(path, func(line []byte, lineNumber int) error {
 		var ev rerunEvent
 		dec := json.NewDecoder(bytes.NewReader(line))
@@ -55,17 +57,28 @@ func scanRerunPlan(path string) (rerunPlan, error) {
 		if err := dec.Decode(&ev); err != nil {
 			return fmt.Errorf("%s:%d: invalid JSONL event: %w", path, lineNumber, err)
 		}
+		if sawRunEnd {
+			return fmt.Errorf("%s:%d: run record has events after terminal run.end; refusing to derive reruns from it", path, lineNumber)
+		}
+		if ev.RunID != "" {
+			if runID == "" {
+				runID = ev.RunID
+			} else if ev.RunID != runID {
+				return fmt.Errorf("%s:%d: run record mixes run ids %q and %q; refusing to derive reruns from it", path, lineNumber, runID, ev.RunID)
+			}
+		}
 		if ev.SpanID != "" && ev.ParentSpanID != "" {
 			parentBySpan[ev.SpanID] = ev.ParentSpanID
 		}
 		switch ev.Type {
 		case "run.start":
-			if !sawRunStart {
-				sawRunStart = true
-				plan.files = rerunSourceFiles(ev.Data.Files, ev.Data.InvocationCWD)
-				if len(plan.files) != len(ev.Data.Files) {
-					return fmt.Errorf("%s:%d: run.start files must be strings", path, lineNumber)
-				}
+			if sawRunStart {
+				return fmt.Errorf("%s:%d: run record has duplicate run.start; refusing to derive reruns from it", path, lineNumber)
+			}
+			sawRunStart = true
+			plan.files = rerunSourceFiles(ev.Data.Files, ev.Data.InvocationCWD)
+			if len(plan.files) != len(ev.Data.Files) {
+				return fmt.Errorf("%s:%d: run.start files must be strings", path, lineNumber)
 			}
 		case "task.start":
 			if ev.SpanID != "" && ev.Data.Name != "" {
