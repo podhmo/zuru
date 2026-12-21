@@ -37,18 +37,18 @@ go build -o /tmp/zuru-current ./cmd/zuru
 
 | case | surface | bytes | tokens | full record比 (tokens) |
 | --- | ---: | ---: | ---: | ---: |
-| success-fanout | full-jsonl-record | 8196 | 3188 | 100% |
-| success-fanout | terminal-run-end-summary | 243 | 84 | 2.6% |
+| success-fanout | full-jsonl-record | 8231 | 3095 | 100% |
+| success-fanout | terminal-run-end-summary | 345 | 133 | 4.3% |
 | success-fanout | show-failed | 0 | 0 | 0% |
 | success-fanout | quiet-failure-output | 0 | 0 | 0% |
-| command-failure | full-jsonl-record | 5133 | 1740 | 100% |
-| command-failure | terminal-run-end-summary | 462 | 129 | 7.4% |
-| command-failure | show-failed | 1995 | 696 | 40.0% |
-| command-failure | quiet-failure-output | 956 | 337 | 19.4% |
-| noisy-dependency-failure | full-jsonl-record | 35024 | 13216 | 100% |
-| noisy-dependency-failure | terminal-run-end-summary | 639 | 181 | 1.4% |
-| noisy-dependency-failure | show-failed | 31317 | 11976 | 90.6% |
-| noisy-dependency-failure | quiet-failure-output | 1433 | 488 | 3.7% |
+| command-failure | full-jsonl-record | 5157 | 1859 | 100% |
+| command-failure | terminal-run-end-summary | 564 | 195 | 10.5% |
+| command-failure | show-failed | 1995 | 744 | 40.0% |
+| command-failure | quiet-failure-output | 958 | 320 | 17.2% |
+| noisy-dependency-failure | full-jsonl-record | 35056 | 14184 | 100% |
+| noisy-dependency-failure | terminal-run-end-summary | 742 | 247 | 1.7% |
+| noisy-dependency-failure | show-failed | 31324 | 12880 | 90.8% |
+| noisy-dependency-failure | quiet-failure-output | 1432 | 489 | 3.4% |
 
 ## 解釈
 
