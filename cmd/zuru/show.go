@@ -13,12 +13,37 @@ import (
 )
 
 type storedEvent struct {
-	raw          []byte
 	Type         string         `json:"type"`
 	SpanID       string         `json:"span_id"`
 	ParentSpanID string         `json:"parent_span_id"`
 	Task         string         `json:"task"`
 	Data         map[string]any `json:"data"`
+}
+
+type failureDigestEntryMeta struct {
+	SpanID string `json:"span_id"`
+}
+
+type storedEventMetaData struct {
+	Name          string                    `json:"name"`
+	Status        string                    `json:"status"`
+	FailureDigest *[]failureDigestEntryMeta `json:"failure_digest"`
+}
+
+type storedEventMeta struct {
+	Type         string              `json:"type"`
+	SpanID       string              `json:"span_id"`
+	ParentSpanID string              `json:"parent_span_id"`
+	Task         string              `json:"task"`
+	Data         storedEventMetaData `json:"data"`
+}
+
+type storedEventSelection struct {
+	taskFilter    string
+	hasTaskFilter bool
+	failedOnly    bool
+	taskSpans     map[string]bool
+	failedSpans   map[string]bool
 }
 
 func runShow(stdout io.Writer, opts cliOptions, format zuruevents.Format) int {
@@ -35,13 +60,12 @@ func runShow(stdout io.Writer, opts cliOptions, format zuruevents.Format) int {
 		emitShowError(stdout, format, "usage", "show", err)
 		return 2
 	}
-	events, err := readStoredEvents(path)
+	selection, err := scanShowSelection(path, opts.showTask, opts.hasShowTask, opts.showFailed)
 	if err != nil {
 		emitShowError(stdout, format, "load", path, err)
 		return 1
 	}
-	selected := selectStoredEvents(events, opts.showTask, opts.hasShowTask, opts.showFailed)
-	if err := writeStoredEvents(stdout, selected, format); err != nil {
+	if err := writeStoredEvents(stdout, path, selection, format); err != nil {
 		emitShowError(stdout, format, "internal", "write show output", err)
 		return 3
 	}
@@ -91,75 +115,82 @@ func resolveRunRecord(dir, selector string) (string, error) {
 	return filepath.Join(root, best), nil
 }
 
-func readStoredEvents(path string) ([]storedEvent, error) {
-	f, err := os.Open(path)
+func scanShowSelection(path, taskFilter string, hasTaskFilter, failedOnly bool) (*storedEventSelection, error) {
+	selection := &storedEventSelection{
+		taskFilter:    taskFilter,
+		hasTaskFilter: hasTaskFilter,
+		failedOnly:    failedOnly,
+	}
+	parentBySpan := map[string]string{}
+	taskRoots := map[string]bool{}
+	digestFailureRoots := map[string]bool{}
+	fallbackFailureRoots := map[string]bool{}
+	foundDigest := false
+	err := readStoredEventLines(path, func(line []byte, lineNumber int) error {
+		var ev storedEventMeta
+		if err := json.Unmarshal(line, &ev); err != nil {
+			return fmt.Errorf("%s:%d: invalid JSONL event: %w", path, lineNumber, err)
+		}
+		if ev.SpanID != "" && ev.ParentSpanID != "" {
+			parentBySpan[ev.SpanID] = ev.ParentSpanID
+		}
+		if hasTaskFilter && ev.Type == "task.start" && ev.Data.Name == taskFilter {
+			taskRoots[ev.SpanID] = true
+		}
+		if failedOnly {
+			if ev.Type == "run.end" && ev.Data.FailureDigest != nil {
+				foundDigest = true
+				for _, entry := range *ev.Data.FailureDigest {
+					if entry.SpanID != "" {
+						digestFailureRoots[entry.SpanID] = true
+					}
+				}
+			}
+			if (ev.Type == "task.end" || ev.Type == "cmd.end") && ev.Data.Status == "error" && ev.SpanID != "" {
+				fallbackFailureRoots[ev.SpanID] = true
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
+	if hasTaskFilter {
+		selection.taskSpans = expandSpanSelection(parentBySpan, taskRoots)
+	}
+	if failedOnly {
+		failureRoots := fallbackFailureRoots
+		if foundDigest {
+			failureRoots = digestFailureRoots
+		}
+		selection.failedSpans = expandSpanSelection(parentBySpan, failureRoots)
+	}
+	return selection, nil
+}
+
+func readStoredEventLines(path string, handle func(line []byte, lineNumber int) error) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
 	defer f.Close()
 	reader := bufio.NewReader(f)
-	var events []storedEvent
 	lineNumber := 0
 	for {
 		line, readErr := reader.ReadBytes('\n')
 		if len(line) != 0 {
 			lineNumber++
-			raw := append([]byte(nil), line...)
-			var ev storedEvent
-			if err := json.Unmarshal(line, &ev); err != nil {
-				return nil, fmt.Errorf("%s:%d: invalid JSONL event: %w", path, lineNumber, err)
+			if err := handle(line, lineNumber); err != nil {
+				return err
 			}
-			ev.raw = raw
-			events = append(events, ev)
 		}
 		if readErr == io.EOF {
-			break
+			return nil
 		}
 		if readErr != nil {
-			return nil, readErr
+			return readErr
 		}
 	}
-	return events, nil
-}
-
-func selectStoredEvents(events []storedEvent, taskFilter string, hasTaskFilter, failedOnly bool) []storedEvent {
-	if !hasTaskFilter && !failedOnly {
-		return events
-	}
-	parentBySpan := map[string]string{}
-	for _, ev := range events {
-		if ev.SpanID != "" && ev.ParentSpanID != "" {
-			parentBySpan[ev.SpanID] = ev.ParentSpanID
-		}
-	}
-	var taskSpans map[string]bool
-	if hasTaskFilter {
-		roots := map[string]bool{}
-		for _, ev := range events {
-			if ev.Type == "task.start" && ev.Data["name"] == taskFilter {
-				roots[ev.SpanID] = true
-			}
-		}
-		taskSpans = expandSpanSelection(parentBySpan, roots)
-	}
-	var failedSpans map[string]bool
-	if failedOnly {
-		failedSpans = expandSpanSelection(parentBySpan, failureSpanIDs(events))
-	}
-	var out []storedEvent
-	for _, ev := range events {
-		include := true
-		if hasTaskFilter {
-			include = spanSelected(ev, taskSpans) || ev.Task == taskFilter
-		}
-		if include && failedOnly {
-			include = spanSelected(ev, failedSpans)
-		}
-		if include {
-			out = append(out, ev)
-		}
-	}
-	return out
 }
 
 func expandSpanSelection(parentBySpan map[string]string, roots map[string]bool) map[string]bool {
@@ -186,66 +217,66 @@ func expandSpanSelection(parentBySpan map[string]string, roots map[string]bool) 
 	return selected
 }
 
-func failureSpanIDs(events []storedEvent) map[string]bool {
-	roots := map[string]bool{}
-	foundDigest := false
-	for _, ev := range events {
-		if ev.Type != "run.end" {
-			continue
-		}
-		digest, ok := ev.Data["failure_digest"].([]any)
-		if !ok {
-			continue
-		}
-		foundDigest = true
-		for _, item := range digest {
-			entry, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			if spanID, ok := entry["span_id"].(string); ok && spanID != "" {
-				roots[spanID] = true
-			}
-		}
+func (s *storedEventSelection) include(ev storedEventMeta) bool {
+	if !s.hasTaskFilter && !s.failedOnly {
+		return true
 	}
-	if foundDigest {
-		return roots
+	include := true
+	if s.hasTaskFilter {
+		include = spanSelected(ev, s.taskSpans) || ev.Task == s.taskFilter
 	}
-	for _, ev := range events {
-		if ev.Type != "task.end" && ev.Type != "cmd.end" {
-			continue
-		}
-		if ev.Data["status"] == "error" && ev.SpanID != "" {
-			roots[ev.SpanID] = true
-		}
+	if include && s.failedOnly {
+		include = spanSelected(ev, s.failedSpans)
 	}
-	return roots
+	return include
 }
 
-func spanSelected(ev storedEvent, selected map[string]bool) bool {
+func spanSelected(ev storedEventMeta, selected map[string]bool) bool {
 	if ev.SpanID != "" && selected[ev.SpanID] {
 		return true
 	}
 	return ev.ParentSpanID != "" && selected[ev.ParentSpanID]
 }
 
-func writeStoredEvents(stdout io.Writer, events []storedEvent, format zuruevents.Format) error {
-	if format == zuruevents.FormatText {
-		emitter := zuruevents.NewEmitter(stdout)
-		emitter.SetFormat(format)
-		for _, ev := range events {
-			emitter.EmitContext(ev.Type, ev.SpanID, ev.ParentSpanID, ev.Task, ev.Data)
-		}
-		return nil
+func writeStoredEvents(stdout io.Writer, path string, selection *storedEventSelection, format zuruevents.Format) error {
+	if !selection.hasTaskFilter && !selection.failedOnly && format == zuruevents.FormatJSONL {
+		return copyRunRecord(stdout, path)
 	}
-	for _, ev := range events {
-		raw := ev.raw
+	var emitter *zuruevents.Emitter
+	if format == zuruevents.FormatText {
+		emitter = zuruevents.NewEmitter(stdout)
+		emitter.SetFormat(format)
+	}
+	return readStoredEventLines(path, func(line []byte, lineNumber int) error {
+		var meta storedEventMeta
+		if err := json.Unmarshal(line, &meta); err != nil {
+			return fmt.Errorf("%s:%d: invalid JSONL event: %w", path, lineNumber, err)
+		}
+		if !selection.include(meta) {
+			return nil
+		}
+		if format == zuruevents.FormatText {
+			var ev storedEvent
+			if err := json.Unmarshal(line, &ev); err != nil {
+				return fmt.Errorf("%s:%d: invalid JSONL event: %w", path, lineNumber, err)
+			}
+			emitter.EmitContext(ev.Type, ev.SpanID, ev.ParentSpanID, ev.Task, ev.Data)
+			return nil
+		}
+		raw := line
 		if len(raw) == 0 || raw[len(raw)-1] != '\n' {
 			raw = append(append([]byte(nil), raw...), '\n')
 		}
-		if err := writeEventLog(stdout, raw); err != nil {
-			return err
-		}
+		return writeEventLog(stdout, raw)
+	})
+}
+
+func copyRunRecord(stdout io.Writer, path string) error {
+	f, err := os.Open(path)
+	if err != nil {
+		return err
 	}
-	return nil
+	defer f.Close()
+	_, err = io.Copy(stdout, f)
+	return err
 }
