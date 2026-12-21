@@ -2425,6 +2425,8 @@ func TestLongHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 	for _, want := range []string{
 		"stdin and explicit env are stored only as digests",
 		"non-rewindable streaming stdin is a strict replay error",
+		"replayed commands are not executed; filesystem and other external side effects are not reproduced",
+		"dry-run returns empty task.Output output, so output-dependent branches can differ from real runs",
 		"zuru run -f subdir/Taskfile.go",
 		"nested event forwarding into the parent event stream is not guaranteed",
 		"GOFLAGS=-tags=task",
