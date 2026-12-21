@@ -9,20 +9,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/podhmo/zuru/internal/events"
 )
 
-type TaskParam struct {
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	Variadic bool   `json:"variadic,omitempty"`
-}
-
-type TaskInfo struct {
-	Name   string      `json:"name"`
-	Params []TaskParam `json:"params"`
-	Doc    string      `json:"doc,omitempty"`
-	File   string      `json:"file,omitempty"`
-}
+type TaskParam = events.TaskParam
+type TaskInfo = events.TaskInfo
 
 type fileScan struct {
 	Path        string
@@ -82,7 +74,7 @@ func scanFiles(files []string) ([]fileScan, error) {
 				doc, _, _ = strings.Cut(fd.Doc.Text(), "\n")
 				doc = strings.TrimSpace(doc)
 			}
-			s.Tasks = append(s.Tasks, TaskInfo{Name: fd.Name.Name, Params: params, Doc: doc, File: filepath.Base(abs)})
+			s.Tasks = append(s.Tasks, TaskInfo{Name: fd.Name.Name, Params: params, ParamsSchema: events.TaskParamsSchema(params), Doc: doc, File: filepath.Base(abs)})
 		}
 		scans = append(scans, s)
 	}
