@@ -104,17 +104,6 @@ func writeFixture(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-func useDiagnosticLogDir(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	old := createDiagnosticLog
-	createDiagnosticLog = func() (eventLogFile, error) {
-		return os.CreateTemp(dir, "zuru-diagnostic-*.jsonl")
-	}
-	t.Cleanup(func() { createDiagnosticLog = old })
-	return dir
-}
-
 type failingEventLog struct {
 	name string
 }
@@ -671,7 +660,6 @@ func TestMissingTaskfileDoesNotCreateRunRecordDirectories(t *testing.T) {
 }
 
 func TestQuietRunRecordKeepsSuppressedEvents(t *testing.T) {
-	useDiagnosticLogDir(t)
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -947,7 +935,6 @@ func Default() {}
 }
 
 func TestQuietRunSuppressesSuccessfulOutput(t *testing.T) {
-	logDir := useDiagnosticLogDir(t)
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -974,17 +961,9 @@ func Default() error {
 	if buf.Len() != 0 {
 		t.Fatalf("quiet successful run wrote output: %q", buf.String())
 	}
-	entries, err := os.ReadDir(logDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 0 {
-		t.Fatalf("quiet successful run left diagnostic logs: %#v", entries)
-	}
 }
 
-func TestQuietRunKeepsFailureDiagnostics(t *testing.T) {
-	useDiagnosticLogDir(t)
+func TestQuietRunRecordKeepsFailureDiagnostics(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -1016,62 +995,25 @@ func Fail() error {
 	if events[1].Data["status"] != "error" || events[1].Data["exit_code"] != float64(1) {
 		t.Fatalf("quiet run.end mismatch: %#v", events[1])
 	}
-	logPath, ok := events[1].Data["diagnostic_log_path"].(string)
-	if !ok || logPath == "" {
-		t.Fatalf("quiet run.end lacks diagnostic_log_path: %#v", events[1].Data)
+	recordPath, ok := events[1].Data["run_record_path"].(string)
+	if !ok || recordPath == "" {
+		t.Fatalf("quiet run.end lacks run_record_path: %#v", events[1].Data)
 	}
-	contents, err := os.ReadFile(logPath)
+	contents, err := os.ReadFile(recordPath)
 	if err != nil {
-		t.Fatalf("diagnostic log is not readable: %v", err)
+		t.Fatalf("run record is not readable: %v", err)
 	}
 	logEvents := decodeEvents(t, contents)
 	if len(eventsOfType(logEvents, "run.start")) != 1 || len(eventsOfType(logEvents, "task.start")) != 1 {
-		t.Fatalf("diagnostic log lacks lifecycle events: %#v", logEvents)
+		t.Fatalf("run record lacks lifecycle events: %#v", logEvents)
 	}
 	outputs := eventsOfType(logEvents, "script.output")
 	if len(outputs) != 1 || outputs[0].Data["text"] != "before-failure\n" {
-		t.Fatalf("diagnostic log lacks suppressed script output: %#v", outputs)
+		t.Fatalf("run record lacks suppressed script output: %#v", outputs)
 	}
 }
 
-func TestQuietDiagnosticWriteFailureIsReported(t *testing.T) {
-	dir := writeFixture(t, map[string]string{
-		"Taskfile.go": `//go:build task
-
-package main
-
-// Default succeeds.
-func Default() {}
-`,
-	})
-	logPath := filepath.Join(t.TempDir(), "broken.jsonl")
-	old := createDiagnosticLog
-	createDiagnosticLog = func() (eventLogFile, error) {
-		return &failingEventLog{name: logPath}, nil
-	}
-	t.Cleanup(func() { createDiagnosticLog = old })
-
-	var buf bytes.Buffer
-	code := runMain(context.Background(), []string{"run", "--quiet", "-f", filepath.Join(dir, "Taskfile.go")}, &buf)
-	if code != 3 {
-		t.Fatalf("exit code = %d, want 3; output=%q", code, buf.String())
-	}
-	events := decodeEvents(t, buf.Bytes())
-	if len(events) != 2 || events[0].Type != "error" || events[1].Type != "run.end" {
-		t.Fatalf("diagnostic write failure event types mismatch: %#v", events)
-	}
-	errObj := events[0].Data["error"].(map[string]any)
-	if errObj["kind"] != "internal" || errObj["operation"] != "write diagnostic log" {
-		t.Fatalf("diagnostic write error mismatch: %#v", errObj)
-	}
-	end := events[1].Data
-	if end["status"] != "error" || end["exit_code"] != float64(3) || end["diagnostic_log_incomplete"] != true || end["diagnostic_log_path"] != logPath {
-		t.Fatalf("diagnostic write failure run.end mismatch: %#v", end)
-	}
-}
-
-func TestQuietRunRecordCreateFailureKeepsDiagnosticLog(t *testing.T) {
-	useDiagnosticLogDir(t)
+func TestQuietRunRecordCreateFailureStaysQuiet(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -1098,22 +1040,12 @@ func Default() {}
 	if errObj["kind"] != "internal" || errObj["operation"] != "create run record" {
 		t.Fatalf("run record create error mismatch: %#v", errObj)
 	}
-	logPath, ok := events[1].Data["diagnostic_log_path"].(string)
-	if !ok || logPath == "" {
-		t.Fatalf("quiet create failure lacks diagnostic_log_path: %#v", events[1].Data)
-	}
-	contents, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatalf("diagnostic log is not readable: %v", err)
-	}
-	logEvents := decodeEvents(t, contents)
-	if len(eventsOfType(logEvents, "run.start")) != 1 {
-		t.Fatalf("diagnostic log lacks run.start: %#v", logEvents)
+	if events[1].Data["run_record_path"] != nil {
+		t.Fatalf("quiet create failure unexpectedly has run_record_path: %#v", events[1].Data)
 	}
 }
 
 func TestQuietUsageErrorStaysQuiet(t *testing.T) {
-	useDiagnosticLogDir(t)
 	code, events := runCLI(t, "run", "--quiet", "--unknown")
 	if code != 2 {
 		t.Fatalf("exit code = %d, want 2", code)
@@ -3091,9 +3023,10 @@ func TestLongHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"zuru init creates a representative starter Taskfile",
 		"the working directory is the Taskfile directory",
 		"--quiet (-q) suppresses routine stdout events",
-		"run.end with diagnostic_log_path",
-		"diagnostic_log_incomplete",
-		"zuru run stores the full JSONL event stream in .zuru/runs/<run_id>.jsonl",
+		"quiet and text-format run output are projections of the same full JSONL event stream",
+		"run.end with run_record_path",
+		"run_record_incomplete",
+		"zuru run stores that stream in .zuru/runs/<run_id>.jsonl",
 		"run records persist after successful runs and may contain command/script output verbatim",
 		"zuru show reads a stored run record and writes selected original events",
 		"with --task or --failed, show output is limited to matching spans",
@@ -3224,7 +3157,6 @@ func TestInvalidOutputFormatIsUsageErrorInJSONL(t *testing.T) {
 }
 
 func TestTextOutputFormatDoesNotDuplicateCommandError(t *testing.T) {
-	useDiagnosticLogDir(t)
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -3245,8 +3177,7 @@ func Fail() error { return task.Sh("echo out; exit 7") }
 	}
 }
 
-func TestQuietTextRunKeepsJSONLDiagnosticLog(t *testing.T) {
-	useDiagnosticLogDir(t)
+func TestQuietTextRunKeepsFullRunRecord(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -3265,29 +3196,29 @@ func Fail() error { return errors.New("boom") }
 	if strings.Contains(output, `"type"`) || !strings.Contains(output, "error[task]: boom") {
 		t.Fatalf("quiet text output mismatch:\n%s", output)
 	}
-	logPath := diagnosticLogPathFromTextOutput(t, output)
-	contents, err := os.ReadFile(logPath)
+	recordPath := runRecordPathFromTextOutput(t, output)
+	contents, err := os.ReadFile(recordPath)
 	if err != nil {
-		t.Fatalf("diagnostic log is not readable: %v", err)
+		t.Fatalf("run record is not readable: %v", err)
 	}
 	logEvents := decodeEvents(t, contents)
 	if len(eventsOfType(logEvents, "run.start")) != 1 || len(eventsOfType(logEvents, "task.start")) != 1 {
-		t.Fatalf("diagnostic log is not the full JSONL stream: %#v", logEvents)
+		t.Fatalf("run record is not the full JSONL stream: %#v", logEvents)
 	}
 }
 
-func diagnosticLogPathFromTextOutput(t *testing.T, output string) string {
+func runRecordPathFromTextOutput(t *testing.T, output string) string {
 	t.Helper()
-	const prefix = "diagnostic log: "
+	const prefix = "run record: "
 	_, after, ok := strings.Cut(output, prefix)
 	if !ok {
-		t.Fatalf("text output lacks diagnostic log path:\n%s", output)
+		t.Fatalf("text output lacks run record path:\n%s", output)
 	}
-	return strings.TrimSpace(after)
+	path, _, _ := strings.Cut(after, "\n")
+	return strings.TrimSpace(path)
 }
 
-func TestTextRunKeepsJSONLDiagnosticLogOnFailure(t *testing.T) {
-	useDiagnosticLogDir(t)
+func TestTextRunKeepsFullRunRecordOnFailure(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -3312,21 +3243,20 @@ func Fail() error {
 	if strings.Contains(output, `"type"`) || !strings.Contains(output, "before-failure") || !strings.Contains(output, "error[task]: boom") {
 		t.Fatalf("text output mismatch:\n%s", output)
 	}
-	logPath := diagnosticLogPathFromTextOutput(t, output)
-	contents, err := os.ReadFile(logPath)
+	recordPath := runRecordPathFromTextOutput(t, output)
+	contents, err := os.ReadFile(recordPath)
 	if err != nil {
-		t.Fatalf("diagnostic log is not readable: %v", err)
+		t.Fatalf("run record is not readable: %v", err)
 	}
 	logEvents := decodeEvents(t, contents)
 	for typ, want := range map[string]int{"run.start": 1, "load.entry": 1, "task.start": 1, "script.output": 1, "error": 1, "run.end": 1} {
 		if got := len(eventsOfType(logEvents, typ)); got != want {
-			t.Fatalf("diagnostic log %s count = %d, want %d: %#v", typ, got, want, logEvents)
+			t.Fatalf("run record %s count = %d, want %d: %#v", typ, got, want, logEvents)
 		}
 	}
 }
 
-func TestTextRunDeletesDiagnosticLogOnSuccess(t *testing.T) {
-	logDir := useDiagnosticLogDir(t)
+func TestTextRunKeepsRunRecordOnSuccess(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -3348,60 +3278,34 @@ func OK() error {
 	if !strings.Contains(output, "ok-output") {
 		t.Fatalf("text output mismatch:\n%s", output)
 	}
-	entries, err := os.ReadDir(logDir)
+	paths, err := filepath.Glob(filepath.Join(dir, ".zuru", "runs", "*.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 0 {
-		t.Fatalf("successful text run left diagnostic logs: %#v", entries)
+	if len(paths) != 1 {
+		t.Fatalf("run record count = %d, want 1: %#v", len(paths), paths)
 	}
-}
-
-func TestNonQuietJSONLRunDoesNotCreateDiagnosticLog(t *testing.T) {
-	logDir := useDiagnosticLogDir(t)
-	dir := writeFixture(t, map[string]string{
-		"Taskfile.go": `//go:build task
-
-package main
-
-import "errors"
-
-// Fail fails.
-func Fail() error { return errors.New("boom") }
-`,
-	})
-	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
-	if code != 1 {
-		t.Fatalf("exit code = %d, want 1", code)
-	}
-	entries, err := os.ReadDir(logDir)
+	contents, err := os.ReadFile(paths[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 0 {
-		t.Fatalf("non-quiet JSONL run created diagnostic logs: %#v", entries)
-	}
-	ends := eventsOfType(events, "run.end")
-	if len(ends) != 1 || ends[0].Data["diagnostic_log_path"] != nil {
-		t.Fatalf("non-quiet JSONL run.end mismatch: %#v", ends)
+	stored := decodeEvents(t, contents)
+	outputs := eventsOfType(stored, "script.output")
+	if len(outputs) != 1 || outputs[0].Data["text"] != "ok-output\n" {
+		t.Fatalf("successful text run record lacks script output: %#v", outputs)
 	}
 }
 
-func TestTextUsageErrorKeepsJSONLDiagnosticLog(t *testing.T) {
-	useDiagnosticLogDir(t)
+func TestTextUsageErrorHasNoRunRecord(t *testing.T) {
 	code, output := runCLIOutput(t, "run", "--format=text", "--unknown")
 	if code != 2 {
 		t.Fatalf("exit code = %d, want 2; output=%q", code, output)
 	}
-	logPath := diagnosticLogPathFromTextOutput(t, output)
-	contents, err := os.ReadFile(logPath)
-	if err != nil {
-		t.Fatalf("diagnostic log is not readable: %v", err)
+	if !strings.Contains(output, "error[usage]:") {
+		t.Fatalf("text usage output lacks error:\n%s", output)
 	}
-	logEvents := decodeEvents(t, contents)
-	errs := eventsOfType(logEvents, "error")
-	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "usage" {
-		t.Fatalf("diagnostic log lacks usage error: %#v", logEvents)
+	if strings.Contains(output, "run record:") {
+		t.Fatalf("text usage output unexpectedly has run record path:\n%s", output)
 	}
 }
 

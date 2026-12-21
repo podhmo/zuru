@@ -57,7 +57,7 @@ func NewEmitter(w io.Writer) *Emitter {
 	return &Emitter{w: w, runID: newRunID()}
 }
 
-// SetFormat selects the stdout representation. Mirrored diagnostic logs stay JSONL.
+// SetFormat selects the stdout representation. Mirrored run records stay JSONL.
 func (e *Emitter) SetFormat(format Format) {
 	e.mu.Lock()
 	defer e.mu.Unlock()

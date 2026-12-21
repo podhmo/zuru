@@ -137,11 +137,11 @@ func (r *textRenderer) render(typ, task string, data map[string]any) string {
 			return ""
 		}
 		line := fmt.Sprintf("run %s (exit code %v)", status, data["exit_code"])
-		if path := stringField(data, "diagnostic_log_path"); path != "" {
-			line += "\n  diagnostic log: " + path
+		if path := stringField(data, "run_record_path"); path != "" {
+			line += "\n  run record: " + path
 		}
-		if boolField(data, "diagnostic_log_incomplete") {
-			line += "\n  diagnostic log is incomplete"
+		if boolField(data, "run_record_incomplete") {
+			line += "\n  run record is incomplete"
 		}
 		return line + "\n"
 	default:
