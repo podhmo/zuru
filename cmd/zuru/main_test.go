@@ -2398,8 +2398,23 @@ func TestDoctorReportsToolingGuidance(t *testing.T) {
 	}
 }
 
-func TestHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
+func TestShortHelpPointsToLongHelp(t *testing.T) {
 	code, output := runCLIOutput(t, "help")
+	if code != 0 {
+		t.Fatalf("help exit code = %d", code)
+	}
+	if !strings.Contains(output, "use zuru help --long") {
+		t.Fatalf("short help lacks long-help guidance:\n%s", output)
+	}
+	for _, omitted := range []string{"Execution model:", "Taskfile API quick reference:", "Version provenance:"} {
+		if strings.Contains(output, omitted) {
+			t.Fatalf("short help contains detailed section %q:\n%s", omitted, output)
+		}
+	}
+}
+
+func TestLongHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
+	code, output := runCLIOutput(t, "help", "--long")
 	if code != 0 {
 		t.Fatalf("help exit code = %d", code)
 	}
