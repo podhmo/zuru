@@ -32,7 +32,7 @@ var createDiagnosticLog = func() (eventLogFile, error) {
 
 var createRunRecord = func(dir, runID string) (eventLogFile, error) {
 	root := filepath.Join(dir, ".zuru", "runs")
-	if err := os.MkdirAll(root, 0755); err != nil {
+	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
 	gitignorePath := filepath.Join(root, ".gitignore")
@@ -43,7 +43,7 @@ var createRunRecord = func(dir, runID string) (eventLogFile, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	return os.Create(filepath.Join(root, runID+".jsonl"))
+	return os.OpenFile(filepath.Join(root, runID+".jsonl"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 }
 
 type eventMirror struct {

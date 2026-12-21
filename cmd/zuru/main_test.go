@@ -606,6 +606,13 @@ func Default() error {
 	if recordPath != wantPath {
 		t.Fatalf("run_record_path = %q, want %q", recordPath, wantPath)
 	}
+	info, err := os.Stat(recordPath)
+	if err != nil {
+		t.Fatalf("run record is not statable: %v", err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("run record mode = %o, want 600", info.Mode().Perm())
+	}
 	contents, err := os.ReadFile(recordPath)
 	if err != nil {
 		t.Fatalf("run record is not readable: %v", err)

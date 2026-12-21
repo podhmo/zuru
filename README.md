@@ -51,7 +51,7 @@ ZURU_REPORT_FORMAT=text zuru run
 
 ## Run records
 
-Each `zuru run` stores the full JSONL event stream in `.zuru/runs/<run_id>.jsonl` under the Taskfile directory, including runs whose stdout is quiet or text-rendered. The terminal `run.end` event includes `run_record_path`. Records persist after successful runs and may contain command or script output verbatim, including secrets. zuru creates `.zuru/runs/.gitignore` to keep them out of git by default.
+Each `zuru run` stores the full JSONL event stream in `.zuru/runs/<run_id>.jsonl` under the Taskfile directory, including runs whose stdout is quiet or text-rendered. The terminal `run.end` event includes `run_record_path`. Records persist after successful runs and may contain command or script output verbatim, including secrets. zuru creates `.zuru/runs/.gitignore` to keep them out of git by default; records are written with owner-only permissions.
 
 ## Quiet execution
 

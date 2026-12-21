@@ -11,7 +11,7 @@
 
 ## 2026-12-22: persistent run records
 
-**決定:** `zuru run` は option parsing に成功した invocation の full JSONL event stream を Taskfile directory 配下の `.zuru/runs/<run_id>.jsonl` に保存する。stdout format が JSONL、text、quiet のいずれでも同じ record を streaming mirror し、成功時にも残す。terminal `run.end` event の `run_record_path` に absolute path を入れ、write failure では `run_record_incomplete:true` を入れて、他の failure がなければ exit status 3 にする。`.zuru/runs/.gitignore` を自動作成し、default では git に入らないようにする。`list`、help、version、doctor、init、CLI usage error は record を作らない。diagnostic log は引き続き failure-focused な temporary artifact であり、persistent run record とは分ける。
+**決定:** `zuru run` は option parsing に成功した invocation の full JSONL event stream を Taskfile directory 配下の `.zuru/runs/<run_id>.jsonl` に保存する。stdout format が JSONL、text、quiet のいずれでも同じ record を streaming mirror し、成功時にも残す。terminal `run.end` event の `run_record_path` に absolute path を入れ、write failure では `run_record_incomplete:true` を入れて、他の failure がなければ exit status 3 にする。`.zuru/runs/.gitignore` を自動作成し、default では git に入らないようにする。directory/file は owner-only permission で作る。`list`、help、version、doctor、init、CLI usage error は record を作らない。diagnostic log は引き続き failure-focused な temporary artifact であり、persistent run record とは分ける。
 
 **理由:** stdout を consume しなかった run を後から調べられるようにし、将来の `show`、failure digest、failure-only rerun の入力を stdout rendering とは独立した lossless artifact に置くため。memory buffering では大きな command/script output に耐えられないため、実行中から file へ streaming する。text/quiet 用の temporary diagnostic mirror だけでは成功 run が残らず、queryable run history の土台にならない。
 
