@@ -1,0 +1,39 @@
+name: Minigo Main Compat
+
+on:
+  schedule:
+    # 04:00 JST
+    - cron: "0 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: go test against minigo main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: zuru
+
+      - uses: actions/checkout@v7
+        with:
+          repository: podhmo/minigo
+          ref: main
+          path: minigo
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: zuru/go.mod
+
+      - name: point zuru at minigo main
+        working-directory: zuru
+        run: |
+          go mod edit -replace github.com/podhmo/minigo=../minigo
+          go mod tidy
+
+      - name: run zuru tests
+        working-directory: zuru
+        run: go test ./...
