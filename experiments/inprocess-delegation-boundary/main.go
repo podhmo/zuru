@@ -123,8 +123,34 @@ func measureDirectNonMain(zuru string) (int, bool, error) {
 		}
 		code = exit.ExitCode()
 	}
-	succeeded := bytes.Contains(stdout.Bytes(), []byte(`"type":"task.end"`)) && bytes.Contains(stdout.Bytes(), []byte(`"status":"ok"`))
+	succeeded, err := taskSucceeded(stdout.Bytes(), "Build")
+	if err != nil {
+		return -1, false, err
+	}
 	return code, succeeded, nil
+}
+
+func taskSucceeded(output []byte, taskName string) (bool, error) {
+	for _, line := range bytes.Split(output, []byte("\n")) {
+		line = bytes.TrimSpace(line)
+		if len(line) == 0 {
+			continue
+		}
+		var ev struct {
+			Type string `json:"type"`
+			Task string `json:"task"`
+			Data struct {
+				Status string `json:"status"`
+			} `json:"data"`
+		}
+		if err := json.Unmarshal(line, &ev); err != nil {
+			return false, fmt.Errorf("decode zuru output event: %w", err)
+		}
+		if ev.Type == "task.end" && ev.Task == taskName && ev.Data.Status == "ok" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 type cwdResult struct {
