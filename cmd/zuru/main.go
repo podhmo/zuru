@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -58,9 +59,11 @@ type eventMirror struct {
 	diagnosticErr error
 	runRecord     eventLogFile
 	runRecordErr  error
+	digest        *failureDigestCollector
 }
 
 func (m *eventMirror) Write(p []byte) (int, error) {
+	m.digest.observe(p)
 	var first error
 	if m.runRecord != nil {
 		if err := writeEventLog(m.runRecord, p); err != nil {
@@ -91,6 +94,98 @@ func writeEventLog(w io.Writer, p []byte) error {
 		err = io.ErrShortWrite
 	}
 	return err
+}
+
+const failureDigestStderrLines = 3
+
+type failureDigestCollector struct {
+	parentBySpan map[string]string
+	stderrBySpan map[string][]string
+	failures     []map[string]any
+}
+
+func newFailureDigestCollector() *failureDigestCollector {
+	return &failureDigestCollector{
+		parentBySpan: map[string]string{},
+		stderrBySpan: map[string][]string{},
+	}
+}
+
+func (c *failureDigestCollector) observe(p []byte) {
+	if c == nil {
+		return
+	}
+	var ev struct {
+		Type         string         `json:"type"`
+		SpanID       string         `json:"span_id"`
+		ParentSpanID string         `json:"parent_span_id"`
+		Task         string         `json:"task"`
+		Data         map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(p, &ev); err != nil {
+		return
+	}
+	if ev.SpanID != "" && ev.ParentSpanID != "" {
+		c.parentBySpan[ev.SpanID] = ev.ParentSpanID
+	}
+	switch ev.Type {
+	case "cmd.stderr":
+		text, _ := ev.Data["text"].(string)
+		if text != "" {
+			c.addStderr(ev.SpanID, text)
+		}
+	case "task.end", "cmd.end":
+		if status, _ := ev.Data["status"].(string); status != "error" {
+			return
+		}
+		entryType := "task"
+		if ev.Type == "cmd.end" {
+			entryType = "command"
+		}
+		entry := map[string]any{
+			"type":        entryType,
+			"span_id":     ev.SpanID,
+			"stderr_tail": copyStringLines(c.stderrBySpan[ev.SpanID]),
+		}
+		if ev.Task != "" {
+			entry["task"] = ev.Task
+		}
+		c.failures = append(c.failures, entry)
+	}
+}
+
+func (c *failureDigestCollector) addStderr(spanID, text string) {
+	seen := map[string]bool{}
+	for id := spanID; id != "" && !seen[id]; id = c.parentBySpan[id] {
+		seen[id] = true
+		lines := append(c.stderrBySpan[id], text)
+		if len(lines) > failureDigestStderrLines {
+			lines = append([]string(nil), lines[len(lines)-failureDigestStderrLines:]...)
+		}
+		c.stderrBySpan[id] = lines
+	}
+}
+
+func copyStringLines(lines []string) []string {
+	return append([]string{}, lines...)
+}
+
+func (c *failureDigestCollector) entries() []map[string]any {
+	if c == nil || len(c.failures) == 0 {
+		return nil
+	}
+	out := make([]map[string]any, len(c.failures))
+	for i, entry := range c.failures {
+		copied := make(map[string]any, len(entry))
+		for k, v := range entry {
+			copied[k] = v
+		}
+		if tail, ok := entry["stderr_tail"].([]string); ok {
+			copied["stderr_tail"] = copyStringLines(tail)
+		}
+		out[i] = copied
+	}
+	return out
 }
 
 func (m *eventMirror) setDiagnostic(f eventLogFile) {
@@ -170,6 +265,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		}
 		runRecord = f
 		runRecordPath = f.Name()
+		mirror.digest = newFailureDigestCollector()
 		mirror.setRunRecord(f)
 		return nil
 	}
@@ -190,7 +286,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 				status, code = "error", 3
 			}
 		}
-		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, diagnosticLogPath, diagnosticLogIncomplete, runRecordPath, runRecordIncomplete, func(_ error, data map[string]any) {
+		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, mirror.digest.entries(), diagnosticLogPath, diagnosticLogIncomplete, runRecordPath, runRecordIncomplete, func(_ error, data map[string]any) {
 			if mirror.diagnosticErr != nil {
 				data["diagnostic_log_incomplete"] = true
 				if diagnosticLogPath != "" {
@@ -566,7 +662,7 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 	e.Emit("run.start", data)
 }
 
-func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, diagnosticLogPath string, diagnosticLogIncomplete bool, runRecordPath string, runRecordIncomplete bool, onMirrorError func(error, map[string]any)) int {
+func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, failureDigest []map[string]any, diagnosticLogPath string, diagnosticLogIncomplete bool, runRecordPath string, runRecordIncomplete bool, onMirrorError func(error, map[string]any)) int {
 	data := map[string]any{
 		"status":             status,
 		"exit_code":          code,
@@ -574,6 +670,9 @@ func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status st
 		"task_started_count": taskStartedCount,
 		"task_info_count":    taskInfoCount,
 		"command_count":      commandCount,
+	}
+	if len(failureDigest) != 0 {
+		data["failure_digest"] = failureDigest
 	}
 	if diagnosticLogPath != "" && status != "ok" {
 		data["diagnostic_log_path"] = diagnosticLogPath

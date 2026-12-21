@@ -611,6 +611,9 @@ func Default() error {
 		t.Fatalf("exit code = %d: %#v", code, events)
 	}
 	end := eventsOfType(events, "run.end")[0]
+	if _, ok := end.Data["failure_digest"]; ok {
+		t.Fatalf("successful run should omit failure_digest: %#v", end.Data)
+	}
 	recordPath, ok := end.Data["run_record_path"].(string)
 	if !ok || recordPath == "" {
 		t.Fatalf("run.end lacks run_record_path: %#v", end.Data)
@@ -983,6 +986,104 @@ func Fail() error { return task.Run("sh", "-c", "exit 7") }
 	errs := eventsOfType(events, "error")
 	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "command" {
 		t.Fatalf("command error kind mismatch: %#v", errs)
+	}
+}
+
+func TestFailureDigestCollectorPropagatesStderrToAncestorTasks(t *testing.T) {
+	collector := newFailureDigestCollector()
+	observe := func(typ, spanID, parentSpanID, taskName string, data map[string]any) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":           typ,
+			"span_id":        spanID,
+			"parent_span_id": parentSpanID,
+			"task":           taskName,
+			"data":           data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+	observe("task.start", "s1", "", "Parent", nil)
+	observe("task.start", "s2", "s1", "Dep", nil)
+	observe("cmd.start", "s3", "s2", "Dep", nil)
+	observe("cmd.stderr", "s3", "s2", "Dep", map[string]any{"text": "dependency-err"})
+	observe("cmd.end", "s3", "s2", "Dep", map[string]any{"status": "error"})
+	observe("task.end", "s2", "s1", "Dep", map[string]any{"status": "error"})
+	observe("task.end", "s1", "", "Parent", map[string]any{"status": "error"})
+	observe("task.end", "s4", "", "NoStderr", map[string]any{"status": "error"})
+
+	entries := collector.entries()
+	if len(entries) != 4 {
+		t.Fatalf("digest entry count = %d, want 4: %#v", len(entries), entries)
+	}
+	for _, entry := range entries[:3] {
+		tail := entry["stderr_tail"]
+		if !reflect.DeepEqual(tail, []string{"dependency-err"}) {
+			t.Fatalf("stderr tail mismatch for %v: %#v", entry["type"], tail)
+		}
+	}
+	if !reflect.DeepEqual(entries[3]["stderr_tail"], []string{}) {
+		t.Fatalf("empty stderr tail mismatch: %#v", entries[3]["stderr_tail"])
+	}
+	encoded, err := json.Marshal(entries[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"stderr_tail":[]`) {
+		t.Fatalf("empty stderr tail should encode as an array: %s", encoded)
+	}
+}
+
+func TestRunEndIncludesFailureDigest(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Fail fails after writing stderr.
+func Fail() error { return task.Run("sh", "-c", "printf 'err1\\nerr2\\nerr3\\nerr4\\n' >&2; exit 7") }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1: %#v", code, events)
+	}
+	end := eventsOfType(events, "run.end")[0]
+	digestEvents, ok := end.Data["failure_digest"].([]any)
+	if !ok || len(digestEvents) != 2 {
+		t.Fatalf("failure_digest mismatch: %#v", end.Data["failure_digest"])
+	}
+	var commandEntry, taskEntry map[string]any
+	for _, item := range digestEvents {
+		entry := item.(map[string]any)
+		switch entry["type"] {
+		case "command":
+			commandEntry = entry
+		case "task":
+			taskEntry = entry
+		}
+	}
+	if commandEntry == nil || taskEntry == nil {
+		t.Fatalf("failure_digest lacks command or task entry: %#v", digestEvents)
+	}
+	wantTail := []any{"err2", "err3", "err4"}
+	if !reflect.DeepEqual(commandEntry["stderr_tail"], wantTail) {
+		t.Fatalf("command stderr_tail = %#v, want %#v", commandEntry["stderr_tail"], wantTail)
+	}
+	if !reflect.DeepEqual(taskEntry["stderr_tail"], wantTail) {
+		t.Fatalf("task stderr_tail = %#v, want %#v", taskEntry["stderr_tail"], wantTail)
+	}
+	cmdEnd := eventsOfType(events, "cmd.end")[0]
+	taskEnd := eventsOfType(events, "task.end")[0]
+	if commandEntry["span_id"] != cmdEnd.SpanID || taskEntry["span_id"] != taskEnd.SpanID {
+		t.Fatalf("failure_digest span ids mismatch: command=%#v task=%#v cmdEnd=%#v taskEnd=%#v", commandEntry, taskEntry, cmdEnd, taskEnd)
+	}
+	if taskEntry["task"] != "Fail" {
+		t.Fatalf("task digest entry mismatch: %#v", taskEntry)
 	}
 }
 
