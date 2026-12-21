@@ -1045,7 +1045,7 @@ package main
 import "github.com/podhmo/zuru/task"
 
 // Fail fails after writing stderr.
-func Fail() error { return task.Run("sh", "-c", "printf 'err1\\nerr2\\nerr3\\nerr4\\n' >&2; exit 7") }
+func Fail() error { return task.Run("sh", "-c", "printf 'err1\\nerr2\\n\\nerr4\\n' >&2; exit 7") }
 `,
 	})
 	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
@@ -1070,7 +1070,7 @@ func Fail() error { return task.Run("sh", "-c", "printf 'err1\\nerr2\\nerr3\\ner
 	if commandEntry == nil || taskEntry == nil {
 		t.Fatalf("failure_digest lacks command or task entry: %#v", digestEvents)
 	}
-	wantTail := []any{"err2", "err3", "err4"}
+	wantTail := []any{"err2", "", "err4"}
 	if !reflect.DeepEqual(commandEntry["stderr_tail"], wantTail) {
 		t.Fatalf("command stderr_tail = %#v, want %#v", commandEntry["stderr_tail"], wantTail)
 	}

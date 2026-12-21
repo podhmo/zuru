@@ -130,8 +130,8 @@ func (c *failureDigestCollector) observe(p []byte) {
 	}
 	switch ev.Type {
 	case "cmd.stderr":
-		text, _ := ev.Data["text"].(string)
-		if text != "" {
+		text, ok := ev.Data["text"].(string)
+		if ok {
 			c.addStderr(ev.SpanID, text)
 		}
 	case "task.end", "cmd.end":
