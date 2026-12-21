@@ -47,7 +47,7 @@ zuru run --format text
 ZURU_REPORT_FORMAT=text zuru run
 ```
 
-`--format` overrides `ZURU_REPORT_FORMAT` and may appear before or after the command. Text output is lossy, so machine consumers should use the default JSONL stream. In text mode, zuru mirrors the full JSONL event stream to a temporary diagnostic log and retains it when the invocation does not complete successfully.
+`--format` overrides `ZURU_REPORT_FORMAT` and may appear before or after the command. Text output is lossy, so machine consumers should use the default JSONL stream. For `zuru run`, JSONL, text, and quiet stdout are projections of the same full event stream stored in the run record.
 
 ## Run records
 
@@ -70,7 +70,7 @@ For side-effect-only runs where the realtime JSONL event stream is not consumed,
 zuru run --quiet Build
 ```
 
-A successful quiet run prints nothing. Failures print only error diagnostics and the terminal status, with a path to the retained full JSONL diagnostic log. Diagnostic logs may contain command output verbatim, including secrets. Use the default mode for interactive debugging or realtime machine consumers.
+A successful quiet run prints nothing. Failures print only error diagnostics and the terminal status, with a path to the retained full JSONL run record for `zuru show`. Run records may contain command output verbatim, including secrets. Use the default mode for interactive debugging or realtime machine consumers.
 
 ## Help and version
 

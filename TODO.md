@@ -7,11 +7,11 @@
 - [ ] **parallel dependency failure の opt-in fail-fast cancellation を検討する** — graceful drain は初期 default のままとし、subprocess tree cancellation を dependency failure policy に再利用できるかを検証する。script goroutine を task-local error attribution を保って止める minigo upstream API がない限り default にはしない。証拠: [parallel dependency failure semantics の比較](docs/sketch/ja/2026-12-20-dependency-failure-semantics.md)。
 - [x] **dry-run/replay semantics を canonical surface に明示する** — `task.Output` は dry-run で空文字を返し output-dependent branch が変わり得るが `go doc` になく、command replay が subprocess の filesystem side effect を再生しないことも help にない。writer API reference と CLI help の対応箇所へ追記する。証拠: [bare binary exploration run2](docs/sketch/ja/2026-12-20-bare-binary-exploration-run2.md)。
 - [ ] **machine consumer向け event schema の single source を作る** — Go の event/task parameter 型から JSON Schema を生成し、`zuru help events`、schema validation test、ドキュメントを同じ情報源から作る。`task.info.params` も JSON Schema で出し、consumer が design.md を事前に知っている前提を外す。証拠: [bare binary exploration run2](docs/sketch/ja/2026-12-20-bare-binary-exploration-run2.md)、[roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
-- [-] **run store と問い合わせ surface を作る** — stdout output format を保存済み run record の projection として整理し、失敗時だけの diagnostic log mirror の特例をなくす。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
+- [x] **run store と問い合わせ surface を作る** — stdout output format を保存済み run record の projection として整理し、失敗時だけの diagnostic log mirror の特例をなくす。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [x] **run record を保存する** — 毎回の run を `.zuru/runs/<run_id>.jsonl` に全量保存する。
   - [x] **`zuru show` を追加する** — `zuru show [run_id|last] [--task X] [--failed]` で失敗 span と関連出力だけを取り出せるようにする。
   - [x] **`run.end` に failure digest を追加する** — 失敗した task/command の `span_id` と stderr 末尾数行を入れる。
-  - [ ] **output format を projection として整理する** — jsonl / text / quiet の違いを記録内容ではなく見せ方の違いに揃える。
+  - [x] **output format を projection として整理する** — jsonl / text / quiet の違いを記録内容ではなく見せ方の違いに揃える。
 - [ ] **失敗分だけを再実行する** — `zuru run --rerun-failed last` を追加し、event に出ている dedup key と `task.F` の bound args から invocation を復元できるかを検証しながら実装する。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [ ] **zuru 自体を dogfooding する** — リポジトリ直下に Taskfile.go を置き、テスト、experiments、examples 検証、release を zuru 自身で回せるようにする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [ ] **roadmap evaluation experiments を用意する** — run store、MCP、runtime distribution、graph surface の判断を手作業ではなく繰り返せる計測にする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。

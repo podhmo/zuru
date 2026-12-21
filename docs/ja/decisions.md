@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: output formats are run-record projections
+
+**決定:** `zuru run` における jsonl / text / quiet の違いは、記録内容ではなく同じ full JSONL event stream の見せ方の違いとする。persistent run record に一度だけ streaming mirror し、default JSONL stdout はその raw projection、text format は lossy rendering、quiet mode は failure diagnostics だけを残す filtering とする。失敗時だけの temporary diagnostic log mirror は廃止する。text format の失敗時 terminal rendering には `run_record_path` を出し、詳細調査は `zuru show` に統一する。これは 2026-12-21 の text format diagnostic mirror と quiet diagnostic mirror のうち run 実行に関する部分を supersede する。CLI usage error、list、doctor、init、version は引き続き run record を作らない。
+
+**理由:** persistent run record が成功・失敗のどちらでも full event stream を保持するようになったため、同じ内容を OS temporary directory の diagnostic log に二重保存する必要がなくなった。recording を一箇所にすると、output format ごとの特例、cleanup 条件、write failure handling、`diagnostic_log_path` / `diagnostic_log_incomplete` の schema surface を減らせる。agent も人間も、失敗後の調査入口を `zuru show` に統一できる。
+
+**影響:** text / quiet の失敗 run では temporary diagnostic log ではなく `.zuru/runs/<run_id>.jsonl` を参照する。run record は persistent かつ owner-only permission で、`.zuru/runs/.gitignore` により default では git に入らない。usage error や非 run command は record を作らないため、それらの text output は lossy なままである。machine consumer は引き続き default JSONL を使い、text rendering を parse しない。
+
+**証拠:** [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)、[`TestQuietRunRecordKeepsSuppressedEvents`](../../cmd/zuru/main_test.go)、[`TestQuietTextRunKeepsFullRunRecord`](../../cmd/zuru/main_test.go)、[`TestTextRunKeepsFullRunRecordOnFailure`](../../cmd/zuru/main_test.go)、[`TestTextRunKeepsRunRecordOnSuccess`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-22: zuru show filtering contract
 
 **決定:** `zuru show` は run record を読む query command であり、新しい run、run record、diagnostic log を作らない。default JSONL output は stored event の元の行を順序通りに返す。`--task X` は task name が一致したすべての invocation span と descendant span を選び、`--failed` は `run.end.failure_digest` にある失敗 span と descendant span を選ぶ。filter 指定時は global な `run.start` / `run.end` / `error` event を合成せず、matching span と descendant output だけを返す。selector 省略時は `last` とし、`.zuru/runs` 内の最新 modification time の record を選ぶ。`--format text` では同じ選択結果を lossy rendering する。query/usage failure は standalone な `error` event を返し、`run.start` / `run.end` envelope を作らない。
