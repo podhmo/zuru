@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -39,5 +40,40 @@ func TestNormalizeOutputRemovesTransientValues(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("normalized output lacks %q: %s", want, got)
 		}
+	}
+}
+
+func TestPrepareOutputDirRefusesUnmarkedNonEmptyDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareOutputDir(dir); err == nil {
+		t.Fatal("prepareOutputDir succeeded for an unmarked non-empty directory")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keep.txt")); err != nil {
+		t.Fatalf("unrelated file was removed: %v", err)
+	}
+}
+
+func TestPrepareOutputDirReplacesMarkedDirectory(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeOutputMarker(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "stale.txt"), []byte("stale"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := prepareOutputDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "stale.txt")); !os.IsNotExist(err) {
+		t.Fatalf("stale generated file still exists: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, outputMarker)); err != nil {
+		t.Fatalf("output marker missing: %v", err)
 	}
 }
