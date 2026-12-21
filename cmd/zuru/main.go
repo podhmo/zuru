@@ -401,6 +401,9 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 			status = "error"
 		}
 	case "list", "run":
+		if cmd == "run" && opts.hasRerunFailed && len(opts.tasks) == 0 {
+			break
+		}
 		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun, TraceEffects: opts.traceEffects, RecordCommands: opts.recordCommands, ReplayCommands: opts.replayCommands})
 		if err != nil {
 			kind, trapCode := runner.ClassifyError(ctx, err, "load")

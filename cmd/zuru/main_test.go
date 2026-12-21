@@ -989,6 +989,38 @@ func Default() {}
 	}
 }
 
+func TestRerunFailedNoopDoesNotTruncateCommandRecording(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default succeeds.
+func Default() {}
+`,
+	})
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	code, _ := runCLI(t, "run", "-f", taskfile)
+	if code != 0 {
+		t.Fatalf("initial exit code = %d", code)
+	}
+	tracePath := filepath.Join(dir, "commands.jsonl")
+	if err := os.WriteFile(tracePath, []byte("sentinel\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", taskfile, "--rerun-failed", "last", "--record-commands", tracePath)
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+	contents, err := os.ReadFile(tracePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != "sentinel\n" {
+		t.Fatalf("command recording = %q, want sentinel", contents)
+	}
+}
+
 func TestRerunFailedRejectsExplicitTaskSelection(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
