@@ -39,11 +39,7 @@ func Release(version string) error {
 	if version == "" {
 		return fmt.Errorf("version is required")
 	}
-	task.Deps(
-		task.F(Test),
-		task.F(Experiments),
-		task.F(Examples),
-	)
+	task.Deps(task.F(Default))
 	if err := os.MkdirAll("dist", 0755); err != nil {
 		return err
 	}
