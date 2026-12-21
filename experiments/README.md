@@ -15,6 +15,7 @@ Terminal experiments are intentionally not kept as dead code. Their removal is p
 | experiment | live question | primary evidence |
 | --- | --- | --- |
 | `dependency-failure-semantics` | opt-in fail-fast cancellation | [parallel dependency failure semantics](../docs/sketch/ja/2026-12-20-dependency-failure-semantics.md) |
+| `embedded-stdlib-estimate` | runtime Go toolchain contract | [embedded stdlib estimate](../docs/sketch/ja/2026-12-22-embedded-stdlib-estimate.md) |
 | `dependency-graph-d2` | dependency graph product surface and E5 | [dependency graph d2 visualization](../docs/sketch/ja/2026-12-21-dependency-graph-d2.md) |
 | `file-handle-effect-boundary` | upstream filesystem effect hook migration | [file handle effect boundary](../docs/sketch/ja/2026-12-20-file-handle-effect-boundary.md) |
 | `graph-mode-readiness` | dependency graph product surface and repeated declaration handling | [graph mode readiness](../docs/sketch/ja/2026-12-22-graph-mode-readiness.md) |
