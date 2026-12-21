@@ -93,11 +93,11 @@ func scanRerunPlan(path string) (rerunPlan, error) {
 	if err != nil {
 		return plan, err
 	}
-	if !sawRunStart {
-		return plan, fmt.Errorf("%s: run record lacks run.start; refusing to derive reruns from it", path)
-	}
 	if !sawRunEnd {
 		return plan, fmt.Errorf("%s: run record lacks terminal run.end; refusing to derive reruns from it", path)
+	}
+	if !sawRunStart {
+		return plan, fmt.Errorf("%s: run record lacks run.start; refusing to derive reruns from it", path)
 	}
 
 	for _, spanID := range failedOrder {
