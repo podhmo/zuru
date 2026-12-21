@@ -1068,6 +1068,31 @@ func TestFailureDigestCollectorDropsFinishedSuccessfulSpans(t *testing.T) {
 	}
 }
 
+func TestFailureDigestCollectorClosesEffectSpans(t *testing.T) {
+	collector := newFailureDigestCollector()
+	observe := func(typ, spanID, parentSpanID string) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":           typ,
+			"span_id":        spanID,
+			"parent_span_id": parentSpanID,
+			"data":           map[string]any{"status": "ok"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+	observe("task.start", "task", "")
+	observe("effect.start", "effect", "task")
+	observe("effect.end", "effect", "task")
+	observe("task.end", "task", "")
+
+	if len(collector.spans) != 0 || len(collector.stderrBySpan) != 0 {
+		t.Fatalf("collector retained closed effect spans: spans=%#v stderr=%#v", collector.spans, collector.stderrBySpan)
+	}
+}
+
 func TestFailureDigestCollectorKeepsAncestorsUntilAsyncCommandEnds(t *testing.T) {
 	collector := newFailureDigestCollector()
 	observe := func(typ, spanID, parentSpanID, taskName string, data map[string]any) {

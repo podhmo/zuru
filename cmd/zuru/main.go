@@ -138,6 +138,8 @@ func (c *failureDigestCollector) observe(p []byte) {
 		if ok {
 			c.addStderr(ev.SpanID, text)
 		}
+	case "effect.end":
+		c.closeSpan(ev.SpanID)
 	case "task.end", "cmd.end":
 		if status, _ := ev.Data["status"].(string); status == "error" {
 			entryType := "task"
