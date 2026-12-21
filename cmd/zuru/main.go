@@ -98,15 +98,21 @@ func writeEventLog(w io.Writer, p []byte) error {
 
 const failureDigestStderrLines = 3
 
+type failureDigestSpan struct {
+	parent       string
+	openChildren int
+	ended        bool
+}
+
 type failureDigestCollector struct {
-	parentBySpan map[string]string
+	spans        map[string]*failureDigestSpan
 	stderrBySpan map[string][]string
 	failures     []map[string]any
 }
 
 func newFailureDigestCollector() *failureDigestCollector {
 	return &failureDigestCollector{
-		parentBySpan: map[string]string{},
+		spans:        map[string]*failureDigestSpan{},
 		stderrBySpan: map[string][]string{},
 	}
 }
@@ -125,9 +131,7 @@ func (c *failureDigestCollector) observe(p []byte) {
 	if err := json.Unmarshal(p, &ev); err != nil {
 		return
 	}
-	if ev.SpanID != "" && ev.ParentSpanID != "" {
-		c.parentBySpan[ev.SpanID] = ev.ParentSpanID
-	}
+	c.registerSpan(ev.SpanID, ev.ParentSpanID)
 	switch ev.Type {
 	case "cmd.stderr":
 		text, ok := ev.Data["text"].(string)
@@ -150,14 +154,59 @@ func (c *failureDigestCollector) observe(p []byte) {
 			}
 			c.failures = append(c.failures, entry)
 		}
-		delete(c.stderrBySpan, ev.SpanID)
-		delete(c.parentBySpan, ev.SpanID)
+		c.closeSpan(ev.SpanID)
+	}
+}
+
+func (c *failureDigestCollector) registerSpan(spanID, parentID string) {
+	if spanID == "" {
+		return
+	}
+	if _, ok := c.spans[spanID]; ok {
+		return
+	}
+	c.spans[spanID] = &failureDigestSpan{parent: parentID}
+	if parentID == "" {
+		return
+	}
+	parent, ok := c.spans[parentID]
+	if !ok {
+		parent = &failureDigestSpan{}
+		c.spans[parentID] = parent
+	}
+	parent.openChildren++
+}
+
+func (c *failureDigestCollector) closeSpan(spanID string) {
+	span, ok := c.spans[spanID]
+	if !ok {
+		return
+	}
+	span.ended = true
+	c.pruneSpans(spanID)
+}
+
+func (c *failureDigestCollector) pruneSpans(spanID string) {
+	for spanID != "" {
+		span, ok := c.spans[spanID]
+		if !ok || !span.ended || span.openChildren != 0 {
+			return
+		}
+		parentID := span.parent
+		delete(c.spans, spanID)
+		delete(c.stderrBySpan, spanID)
+		parent, ok := c.spans[parentID]
+		if !ok {
+			return
+		}
+		parent.openChildren--
+		spanID = parentID
 	}
 }
 
 func (c *failureDigestCollector) addStderr(spanID, text string) {
 	seen := map[string]bool{}
-	for id := spanID; id != "" && !seen[id]; id = c.parentBySpan[id] {
+	for id := spanID; id != "" && !seen[id]; id = c.parentSpan(id) {
 		seen[id] = true
 		lines := append(c.stderrBySpan[id], text)
 		if len(lines) > failureDigestStderrLines {
@@ -165,6 +214,14 @@ func (c *failureDigestCollector) addStderr(spanID, text string) {
 		}
 		c.stderrBySpan[id] = lines
 	}
+}
+
+func (c *failureDigestCollector) parentSpan(spanID string) string {
+	span, ok := c.spans[spanID]
+	if !ok {
+		return ""
+	}
+	return span.parent
 }
 
 func copyStringLines(lines []string) []string {

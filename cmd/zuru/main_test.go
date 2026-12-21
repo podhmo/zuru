@@ -1060,11 +1060,48 @@ func TestFailureDigestCollectorDropsFinishedSuccessfulSpans(t *testing.T) {
 	if len(collector.stderrBySpan) != 0 {
 		t.Fatalf("stderrBySpan retained finished spans: %#v", collector.stderrBySpan)
 	}
-	if len(collector.parentBySpan) != 0 {
-		t.Fatalf("parentBySpan retained finished spans: %#v", collector.parentBySpan)
+	if len(collector.spans) != 0 {
+		t.Fatalf("spans retained finished spans: %#v", collector.spans)
 	}
 	if entries := collector.entries(); len(entries) != 0 {
 		t.Fatalf("successful spans produced failure digest entries: %#v", entries)
+	}
+}
+
+func TestFailureDigestCollectorKeepsAncestorsUntilAsyncCommandEnds(t *testing.T) {
+	collector := newFailureDigestCollector()
+	observe := func(typ, spanID, parentSpanID, taskName string, data map[string]any) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":           typ,
+			"span_id":        spanID,
+			"parent_span_id": parentSpanID,
+			"task":           taskName,
+			"data":           data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+	observe("task.start", "parent", "", "Parent", nil)
+	observe("task.start", "dep", "parent", "Dep", nil)
+	observe("cmd.start", "cmd", "dep", "Dep", nil)
+	observe("task.end", "dep", "parent", "Dep", map[string]any{"status": "error"})
+	observe("cmd.stderr", "cmd", "dep", "Dep", map[string]any{"text": "late-err"})
+	observe("cmd.end", "cmd", "dep", "Dep", map[string]any{"status": "error"})
+	observe("task.end", "parent", "", "Parent", map[string]any{"status": "error"})
+
+	entries := collector.entries()
+	if len(entries) != 3 {
+		t.Fatalf("digest entry count = %d, want 3: %#v", len(entries), entries)
+	}
+	parent := entries[2]
+	if parent["task"] != "Parent" || !reflect.DeepEqual(parent["stderr_tail"], []string{"late-err"}) {
+		t.Fatalf("parent digest entry mismatch: %#v", parent)
+	}
+	if len(collector.spans) != 0 || len(collector.stderrBySpan) != 0 {
+		t.Fatalf("collector retained closed spans: spans=%#v stderr=%#v", collector.spans, collector.stderrBySpan)
 	}
 }
 
