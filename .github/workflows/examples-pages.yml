@@ -5,8 +5,12 @@ on:
     branches: [main]
     paths:
       - "examples/**"
+      - "cmd/**"
+      - "internal/**"
+      - "task/**"
+      - "go.mod"
+      - "go.sum"
       - "scripts/examples-html.sh"
-      - "internal/tool/examplesite/**"
       - ".github/workflows/examples-pages.yml"
   workflow_dispatch:
 

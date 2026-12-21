@@ -15,7 +15,7 @@
 
 **理由:** examples は実行して観測することが主な学習経路なので、source だけでなく実行結果を並べた方が読者が event の意味を判断しやすい。一方、JSONL をそのまま掲載すると envelope や metadata が多く、人間が流れを読みにくい。text capture は lossy presentation に過ぎないため、README と examples 側の JSONL-first contract を置き換えない。生成 HTML を commit しないのは、実行結果や絶対 path 相当の表現が変わるたびに review noise が出るためである。
 
-**影響:** `examples/**`、`internal/tool/examplesite/**`、`scripts/examples-html.sh`、workflow の変更が Pages を更新する。GitHub Pages の初回有効化は `GITHUB_TOKEN` から行えないため、repository settings で source を `GitHub Actions` にする一度だけの設定が必要である。site 上の transient timestamp、run ID、temporary path は読みやすさのために normalized representation とし、byte-for-byte の raw log ではない。
+**影響:** `examples/**` に加え、capture 対象の CLI/runtime (`cmd/**`、`internal/**`、`task/**`) や dependency version (`go.mod`、`go.sum`)、`scripts/examples-html.sh`、workflow の変更が Pages を更新する。GitHub Pages の初回有効化は `GITHUB_TOKEN` から行えないため、repository settings で source を `GitHub Actions` にする一度だけの設定が必要である。site 上の transient timestamp、run ID、temporary path は読みやすさのために normalized representation とし、byte-for-byte の raw log ではない。
 
 **証拠:** [`scripts/examples-html.sh`](../../scripts/examples-html.sh)、[`internal/tool/examplesite`](../../internal/tool/examplesite/)、[examples workflow](../../.github/workflows/examples-pages.yml)
 
