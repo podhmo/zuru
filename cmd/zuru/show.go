@@ -60,10 +60,14 @@ func runShow(stdout io.Writer, opts cliOptions, format zuruevents.Format) int {
 		emitShowError(stdout, format, "usage", "show", err)
 		return 2
 	}
-	selection, err := scanShowSelection(path, opts.showTask, opts.hasShowTask, opts.showFailed)
-	if err != nil {
-		emitShowError(stdout, format, "load", path, err)
-		return 1
+	selection := &storedEventSelection{}
+	if opts.hasShowTask || opts.showFailed {
+		var err error
+		selection, err = scanShowSelection(path, opts.showTask, opts.hasShowTask, opts.showFailed)
+		if err != nil {
+			emitShowError(stdout, format, "load", path, err)
+			return 1
+		}
 	}
 	if err := writeStoredEvents(stdout, path, selection, format); err != nil {
 		emitShowError(stdout, format, "internal", "write show output", err)
