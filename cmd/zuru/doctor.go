@@ -63,7 +63,7 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 			Name:    "go_toolchain",
 			Status:  "warn",
 			Message: "go command not found",
-			Hint:    "zuru list/run can use host-bound packages without Go; editor support and Go tests need Go tooling, and source-only stdlib imports need a readable GOROOT",
+			Hint:    "install Go for editor support and Go tests; source-only stdlib imports need a readable GOROOT",
 		})
 	} else {
 		checks = append(checks, doctorCheck{Name: "go_toolchain", Status: "ok", Message: "go command found at " + goPath})

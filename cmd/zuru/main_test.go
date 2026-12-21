@@ -2406,9 +2406,9 @@ func TestShortHelpPointsToLongHelp(t *testing.T) {
 	if !strings.Contains(output, "use zuru help --long") {
 		t.Fatalf("short help lacks long-help guidance:\n%s", output)
 	}
-	for _, omitted := range []string{"Execution model:", "Taskfile API quick reference:", "Version provenance:"} {
+	for _, omitted := range []string{"Execution model:", "Taskfile API quick reference:", "Version provenance:", "zuru --help", "zuru -h", "zuru --version"} {
 		if strings.Contains(output, omitted) {
-			t.Fatalf("short help contains detailed section %q:\n%s", omitted, output)
+			t.Fatalf("short help contains unexpected text %q:\n%s", omitted, output)
 		}
 	}
 }
@@ -2429,9 +2429,10 @@ func TestLongHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"nested event forwarding into the parent event stream is not guaranteed",
 		"GOFLAGS=-tags=task",
 		"go doc github.com/podhmo/zuru/task",
-		"host-bound task APIs and host-bound standard-library packages work without the go command",
+		"source-only standard-library imports need a readable GOROOT",
+		"external module source needs local source or an existing module cache",
 		"task.Output(name string, args ...string) (string, error); empty output in dry-run",
-		"editor and go doc support need the module dependency; zuru runtime execution does not",
+		"editor and go doc support need the module dependency",
 		"zuru init creates a representative starter Taskfile",
 		"the working directory is the Taskfile directory",
 		"--quiet (-q) suppresses routine stdout events",
@@ -2778,7 +2779,7 @@ func TestNoArgsUsageErrorPointsToHelp(t *testing.T) {
 		t.Fatalf("error events = %#v", errs)
 	}
 	errObj := errs[0].Data["error"].(map[string]any)
-	if errObj["kind"] != "usage" || !strings.Contains(errObj["message"].(string), "zuru --help") {
+	if errObj["kind"] != "usage" || !strings.Contains(errObj["message"].(string), "zuru help") {
 		t.Fatalf("no-args error mismatch: %#v", errObj)
 	}
 }

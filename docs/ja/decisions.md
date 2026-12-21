@@ -9,6 +9,26 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-21: canonical help/version command display
+
+**決定:** `zuru help` / `zuru version` を canonical command として usage に表示する。`--help` / `-h` / `--version` は conventional alias として受理するが hidden alias とし、help や README などの canonical usage には表示しない。short help の Output format 節は default JSONL、text selection、flag precedence に絞り、diagnostic log などの詳細は long help に委ねる。
+
+**理由:** conventional flag の互換性は残しつつ、alias まで canonical usage に並べると初回 help が長くなり、案内する入口が分散する。Output format も short help で詳細仕様まで出すと、最優先の task invocation より説明量が大きくなる。
+
+**影響:** alias を使った invocation は従来通り動くが、docs/help は canonical command を案内する。diagnostic log の保持条件や write failure などの詳細は long help と `design.md` を参照する。
+
+**証拠:** [`TestShortHelpPointsToLongHelp`](../../cmd/zuru/main_test.go)、[`TestConventionalHelpAndVersionFlags`](../../cmd/zuru/main_test.go)
+
+## 2026-12-21: runtime Go independence is roadmap
+
+**決定:** ビルド済み zuru binary の runtime から Go toolchain dependency をなくすことは roadmap として扱い、現状の supported contract にしない。README、help、doctor では「runtime に Go は不要」と断定しない。これは 2026-12-20 の「bare binary runtime boundary」の初期 contract 表現を supersede する。
+
+**理由:** host-bound package 中心の narrow case は Go toolchain なしでも動くが、source-only stdlib package、external module source、source-interpreted type constructor など runtime dependency は残っている。利用者が一般の Taskfile で Go 不要と読める表現は現状に合わない。
+
+**影響:** user-facing docs は現在必要な source/tooling 条件だけを示す。dependency 除去の target は `TODO.md` の roadmap で追跡し、upstream minigo の対応と検証が揃った時点で contract を再定義する。module-less Taskfile や host binding の narrow behavior は否定しないが、一般化して宣伝しない。
+
+**証拠:** [`TestRunWithoutGoToolchain`](../../cmd/zuru/main_test.go)、[minigo#1580](https://github.com/podhmo/minigo/issues/1580)、[bare binary exploration run2](../sketch/ja/2026-12-20-bare-binary-exploration-run2.md)
+
 ## 2026-12-21: text format diagnostic mirror
 
 **決定:** text format を使う invocation でも、quiet mode と同じく full JSONL event stream を OS temporary directory の diagnostic log に mirror する。成功時は削除し、失敗・usage error・cancellation 時は保持して terminal `run.end` の `diagnostic_log_path` に出す。default JSONL mode では stdout 自体が lossless なので mirror しない。help は event stream を作らない例外のままとする。diagnostic log は command replay fixture ではなく、`--record-commands` / `--replay-commands` の形式とは分ける。これは「human text report format and plain help」の quiet diagnostic log 限定を拡張する。
