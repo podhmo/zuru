@@ -199,7 +199,7 @@ nested module 内の import を持たない named file は root engine でも実
 
 ## 8. CLI
 
-操作系 output は default ですべて stdout の JSONL にする。zuru 自身は stderr を通常利用しない。Go runtime panic など制御できない出力が stderr に出た場合は contract 違反ではなく bug として扱う。例外として、`zuru help` / `--help` / `-h` は常に plain text を出し、観測用 event stream を consume しない `zuru run --quiet` は opt-in で stdout 上の routine event を suppress しつつ full event stream を diagnostic log file に mirror する。人間向け表示が必要な場合は `--format text` または `ZURU_REPORT_FORMAT=text` を使う。
+操作系 output は default ですべて stdout の JSONL にする。zuru 自身は stderr を通常利用しない。Go runtime panic など制御できない出力が stderr に出た場合は contract 違反ではなく bug として扱う。例外として、`zuru help` / `--help` / `-h` は常に plain text を出し、観測用 event stream を consume しない `zuru run --quiet` は opt-in で stdout 上の routine event を suppress する。人間向け表示が必要な場合は `--format text` または `ZURU_REPORT_FORMAT=text` を使う。event stream を持つ invocation が quiet mode または text format の場合は full event stream を diagnostic log file に mirror し、lossy な stdout だけに依存させない。
 
 ```sh
 zuru [--format jsonl|text] list [-f Taskfile.go ...]
@@ -220,13 +220,14 @@ zuru -h
 - canonical な structured invocation は repeated `--task-json` とする。comma・空白・JSON array・bool/int を確実に渡す場合はこちらを使う。`args` array は declaration order、`params` object は Go parameter name に対応する。両方の同時指定、unknown/missing/duplicate param、conversion failure は usage error にする
 - Go には default argument がないため、zuru は default value や暗黙 zero value 補完をしない。required param の省略は常に usage error にする
 - `--dry-run` は example の `-n` に対応する。短 option は必要になってから追加する
-- `--quiet` / `-q` は `run` 専用の suppression mode とする。stdout から routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。一方、full JSONL event stream は OS temporary directory の diagnostic log file に mirror し、成功時は削除、失敗・usage error・cancellation 時は保持する。保持した path は terminal `run.end` event の `data.diagnostic_log_path` に入れる。default JSONL では stdout に失敗時も `error` event と terminal `run.end` event だけを出し、text format では同じ failure summary を plain text に rendering する。出力を観測しない side-effect-only の実行向けであり、interactive debugging や realtime JSONL consumer には使わない。diagnostic log は command/script output を verbatim に含み secret を含み得るため、sensitive artifact として扱う。SIGKILL や host crash で cleanup できなかった場合は成功 run の log も残り得る。diagnostic log への write error は `kind:"internal"` の error event で報告し、他の failure がない場合は run を exit status 3 の error にする。その場合の `run.end` には `diagnostic_log_incomplete:true` を入れる
-- `--format` は output representation を選ぶ global flag とし、値は `jsonl` / `text` だけを受理する。command の前後どちらにも書ける。`ZURU_REPORT_FORMAT` でも同じ値を指定でき、explicit な `--format` は environment variable より優先する。短 option は必要になってから追加する。machine consumer は default の JSONL を使い、text renderer は人間向けの presentation convenience に留める。quiet diagnostic log は stdout format に関係なく常に full JSONL とする
+- `--quiet` / `-q` は `run` 専用の suppression mode とする。stdout から routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。default JSONL では stdout に失敗時も `error` event と terminal `run.end` event だけを出し、text format では同じ failure summary を plain text に rendering する。出力を観測しない side-effect-only の実行向けであり、interactive debugging や realtime JSONL consumer には使わない
+- `--format` は output representation を選ぶ global flag とし、値は `jsonl` / `text` だけを受理する。command の前後どちらにも書ける。`ZURU_REPORT_FORMAT` でも同じ値を指定でき、explicit な `--format` は environment variable より優先する。短 option は必要になってから追加する。machine consumer は default の JSONL を使い、text renderer は人間向けの presentation convenience に留める
+- diagnostic log mirror は quiet mode と text format で有効にする。full JSONL event stream を OS temporary directory の file に mirror し、成功時は削除、失敗・usage error・cancellation 時は保持する。保持した path は terminal `run.end` event の `data.diagnostic_log_path` に入れる。diagnostic log は observability artifact であり command replay fixture ではない。command/script output を verbatim に含み secret を含み得るため、sensitive artifact として扱う。SIGKILL や host crash で cleanup できなかった場合は成功 run の log も残り得る。diagnostic log への write error は `kind:"internal"` の error event で報告し、他の failure がない場合は run を exit status 3 の error にする。その場合の `run.end` には `diagnostic_log_incomplete:true` を入れる
 - 引数なしは usage error とし、error message は `zuru help` を案内する
 - `zuru help` / `--help` / `-h` は event stream を作らず、常に人間向け plain text だけを出す。default help は usage、output format、task selection までの compact overview とし、`Execution model` 以降の詳細は `zuru help --long` にだけ出す。short help は `zuru help --long` への導線を示す。`zuru version` / `--version` は default では `version` event を出し、text format では plain text を出す
 - writer 向け public `task` API reference の canonical source は `go doc github.com/podhmo/zuru/task` / pkg.go.dev とする。binary には full reference を埋め込まないが、`zuru help --long` は compact な API inventory と exact reference への導線を示し、`zuru init` は representative starter Taskfile を生成する。dry-run/replay など CLI operational semantics の入口は long help text に残す
 
-`zuru list` は `task.info` event を task ごとに出す。default では `run` / `list` / `doctor` / `init` / `version` は `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。plain text の `help` はこの invariant の例外とする。`run --quiet` は stdout に対するこの invariant の明示的な opt-out であり、成功時は stdout に event stream を作らず、失敗時だけ error diagnostics を残す。ただし full event stream 自体は diagnostic log に残り、失敗時には保持される。text format は JSONL event を emitter 内部で rendering する。machine readable contract の canonical form は JSONL のままとし、text rendering側に envelope、span、schema version、全 metadata の再現性は持たせない。
+`zuru list` は `task.info` event を task ごとに出す。default では `run` / `list` / `doctor` / `init` / `version` は `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。plain text の `help` はこの invariant の例外とする。`run --quiet` は stdout に対するこの invariant の明示的な opt-out であり、成功時は stdout に event stream を作らず、失敗時だけ error diagnostics を残す。text format は JSONL event を emitter 内部で rendering する。machine readable contract の canonical form は JSONL のままとし、text rendering側に envelope、span、schema version、全 metadata の再現性は持たせない。ただし quiet mode と text format では full event stream 自体を diagnostic log に mirror し、失敗・usage error・cancellation 時には保持する。
 
 ### exit status
 
@@ -271,7 +272,7 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 | type | 意味 | 主な `data` |
 | --- | --- | --- |
 | `run.start` | run 開始 | zuru/minigo version、zuru revision metadata、argv、cwd、files、requested tasks、dry_run |
-| `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts、quiet failure 時の diagnostic log path/incomplete flag |
+| `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts、失敗時の diagnostic log path/incomplete flag |
 | `version` | version 出力 | zuru、zuru revision metadata、minigo、go |
 | `error` | task context を持たない error | error object |
 | `task.info` | `list` で発見した task | name、params、doc |
@@ -466,7 +467,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - error taxonomy test: parse/load error、trap code、panic、task error return、cancellation が error object kind と exit status に写像される
 - dependency test: dedup、parallel/serial、cycle が deadlock せず error になる
 - output capture test: `fmt.Println`、`os.Stdout`、`task.Log`、`task.Run`、direct `exec.Command`
-- quiet mode test: 成功時は stdout 無出力かつ diagnostic log を削除し、失敗時は `error` / `run.end` と `diagnostic_log_path` を残し、その file に suppress した full event stream を保持する。diagnostic log write failure は `diagnostic_log_incomplete` 付きで報告する
+- diagnostic log test: quiet/text の成功時は diagnostic log を削除し、失敗・usage error・cancellation 時は `diagnostic_log_path` を残し、その file に full event stream を保持する。diagnostic log write failure は `diagnostic_log_incomplete` 付きで報告する
 - dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る。coverage 外の returned-handle mutation を成功したかのように見せない
 - cwd test: 相対 path が Taskfile directory に固定される
 - file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない

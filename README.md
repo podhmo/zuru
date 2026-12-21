@@ -51,7 +51,7 @@ zuru run --format text
 ZURU_REPORT_FORMAT=text zuru run
 ```
 
-`--format` accepts `jsonl` or `text`, may appear before or after the command, and overrides `ZURU_REPORT_FORMAT`. Machine consumers should use the default JSONL stream. `zuru run --quiet` diagnostic logs always remain full JSONL even when stdout uses text format.
+`--format` accepts `jsonl` or `text`, may appear before or after the command, and overrides `ZURU_REPORT_FORMAT`. Machine consumers should use the default JSONL stream. Text output is a lossy human rendering, so zuru also mirrors the full JSONL event stream to a temporary diagnostic log whenever text format is used. Successful invocations delete that log; failures, usage errors, and cancellations retain it and report `run.end.data.diagnostic_log_path`.
 
 ## Quiet execution
 
@@ -61,7 +61,7 @@ For side-effect-only runs where the JSONL event stream is not consumed, use `--q
 zuru run --quiet Build
 ```
 
-A successful quiet run prints nothing and deletes its temporary diagnostic log. Failed or cancelled runs still print only `error` and terminal `run.end` JSONL events; `run.end.data.diagnostic_log_path` points to the retained full JSONL event stream. Diagnostic log write failures are reported with `diagnostic_log_incomplete` and fail otherwise successful runs. Use the default mode for interactive debugging or realtime machine consumers. Diagnostic logs can contain command/script output verbatim, including secrets.
+A successful quiet run prints nothing and deletes its temporary diagnostic log. Failures, usage errors, and cancellations still print only error diagnostics and the terminal status; `run.end.data.diagnostic_log_path` points to the retained full JSONL event stream. Diagnostic log write failures are reported with `diagnostic_log_incomplete` and fail otherwise successful runs. Use the default mode for interactive debugging or realtime machine consumers. Diagnostic logs can contain command/script output verbatim, including secrets. They are observability artifacts, not command replay fixtures; use `--record-commands` / `--replay-commands` for replay.
 
 ## Help and version
 

@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-21: text format diagnostic mirror
+
+**決定:** text format を使う invocation でも、quiet mode と同じく full JSONL event stream を OS temporary directory の diagnostic log に mirror する。成功時は削除し、失敗・usage error・cancellation 時は保持して terminal `run.end` の `diagnostic_log_path` に出す。default JSONL mode では stdout 自体が lossless なので mirror しない。help は event stream を作らない例外のままとする。diagnostic log は command replay fixture ではなく、`--record-commands` / `--replay-commands` の形式とは分ける。これは「human text report format and plain help」の quiet diagnostic log 限定を拡張する。
+
+**理由:** non-quiet text mode の stdout は人間向け rendering であり、envelope、span、timestamp、duration、load metadata、成功時 end event などを落とす。quiet mode だけが full JSONL を保持する設計だと、interactive text mode で失敗したときに最も必要な診断情報を後から回復できない。explicit opt-in だけでは失敗前に指定していない場合に間に合わないため、text format では quiet と同じ一時 file mirror を自動化する。memory buffering せず file mirror にするのは、command/script output が大きくなり得るためである。
+
+**影響:** text format の invocation は成功時にも一時 file を作成し、正常終了時に削除する。SIGKILL や host crash では残り得る。log には command/script output が verbatim で含まれ secret を含み得るため sensitive artifact として扱う。作成・書き込みに失敗した場合は lossless diagnostics を保証できないので internal error として報告し、他の failure がなければ exit status 3 にする。stdout の text rendering contract は変えず、machine consumer は引き続き default JSONL を使う。
+
+**証拠:** [`TestTextRunKeepsJSONLDiagnosticLogOnFailure`](../../cmd/zuru/main_test.go)、[`TestTextRunDeletesDiagnosticLogOnSuccess`](../../cmd/zuru/main_test.go)、[`TestNonQuietJSONLRunDoesNotCreateDiagnosticLog`](../../cmd/zuru/main_test.go)、[`TestTextUsageErrorKeepsJSONLDiagnosticLog`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-21: short and long help split
 
 **決定:** `zuru help` / `--help` / `-h` は compact overview とし、usage、output format、task selection までを表示する。`Execution model` 以降の詳細は `zuru help --long` にだけ表示し、short help は `--long` への導線を示す。`--detail` alias は設けない。
