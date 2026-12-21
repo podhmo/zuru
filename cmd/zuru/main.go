@@ -161,6 +161,9 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		if runRecord != nil {
 			return nil
 		}
+		if info, err := os.Stat(files[0]); err != nil || !info.Mode().IsRegular() {
+			return nil
+		}
 		f, err := createRunRecord(taskfileDir(files[0]), emitter.RunID())
 		if err != nil {
 			return err

@@ -655,8 +655,12 @@ func TestMissingTaskfileDoesNotCreateRunRecordDirectories(t *testing.T) {
 	root := t.TempDir()
 	missing := filepath.Join(root, "missing", "nested")
 	code, events := runCLI(t, "run", "-f", filepath.Join(missing, "Taskfile.go"))
-	if code == 0 {
-		t.Fatalf("exit code = 0, want failure: %#v", events)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want load failure 1: %#v", code, events)
+	}
+	errors := eventsOfType(events, "error")
+	if len(errors) == 0 || errors[0].Data["error"].(map[string]any)["kind"] != "load" {
+		t.Fatalf("missing taskfile error kind mismatch: %#v", events)
 	}
 	if _, err := os.Stat(missing); !os.IsNotExist(err) {
 		t.Fatalf("missing taskfile parent exists or stat failed unexpectedly: %v", err)
