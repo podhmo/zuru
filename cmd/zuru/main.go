@@ -605,10 +605,9 @@ Composition:
   nested event forwarding into the parent event stream is not guaranteed
 
 Runtime Go dependency:
-  zuru interprets Taskfiles inside the binary; it does not compile them or require a Go module
-  host-bound task APIs and host-bound standard-library packages work without the go command
-  source-only standard-library imports need a readable GOROOT; external module source needs local source or an existing module cache
-  the go command is optional at runtime; install Go for editor and type-check support
+  source-only standard-library imports need a readable GOROOT
+  external module source needs local source or an existing module cache
+  install Go for editor and type-check support
 
 Taskfile API quick reference:
   task.Deps(deps ...any)
@@ -630,7 +629,7 @@ Taskfile API references:
 Optional Go tooling:
   use zuru doctor to inspect Go availability, module, zuru dependency, //go:build task, and smoke checks
   use -tags task or GOFLAGS=-tags=task for whole-package Go tooling
-  editor and go doc support need the module dependency; zuru runtime execution does not
+  editor and go doc support need the module dependency
   write pure helper tests in tagged Go test files; use zuru record/replay for task behavior
 
 Version provenance:

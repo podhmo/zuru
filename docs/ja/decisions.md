@@ -19,6 +19,16 @@
 
 **証拠:** [`TestShortHelpPointsToLongHelp`](../../cmd/zuru/main_test.go)、[`TestConventionalHelpAndVersionFlags`](../../cmd/zuru/main_test.go)
 
+## 2026-12-21: runtime Go independence is roadmap
+
+**決定:** ビルド済み zuru binary の runtime から Go toolchain dependency をなくすことは roadmap として扱い、現状の supported contract にしない。README、help、doctor では「runtime に Go は不要」と断定しない。これは 2026-12-20 の「bare binary runtime boundary」の初期 contract 表現を supersede する。
+
+**理由:** host-bound package 中心の narrow case は Go toolchain なしでも動くが、source-only stdlib package、external module source、source-interpreted type constructor など runtime dependency は残っている。利用者が一般の Taskfile で Go 不要と読める表現は現状に合わない。
+
+**影響:** user-facing docs は現在必要な source/tooling 条件だけを示す。dependency 除去の target は `TODO.md` の roadmap で追跡し、upstream minigo の対応と検証が揃った時点で contract を再定義する。module-less Taskfile や host binding の narrow behavior は否定しないが、一般化して宣伝しない。
+
+**証拠:** [`TestRunWithoutGoToolchain`](../../cmd/zuru/main_test.go)、[minigo#1580](https://github.com/podhmo/minigo/issues/1580)、[bare binary exploration run2](../sketch/ja/2026-12-20-bare-binary-exploration-run2.md)
+
 ## 2026-12-21: text format diagnostic mirror
 
 **決定:** text format を使う invocation でも、quiet mode と同じく full JSONL event stream を OS temporary directory の diagnostic log に mirror する。成功時は削除し、失敗・usage error・cancellation 時は保持して terminal `run.end` の `diagnostic_log_path` に出す。default JSONL mode では stdout 自体が lossless なので mirror しない。help は event stream を作らない例外のままとする。diagnostic log は command replay fixture ではなく、`--record-commands` / `--replay-commands` の形式とは分ける。これは「human text report format and plain help」の quiet diagnostic log 限定を拡張する。
