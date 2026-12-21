@@ -1,6 +1,6 @@
 # zuru examples
 
-Executable demos for learning zuru by observing its JSONL event stream. They are examples, not the canonical API reference. Use `zuru help --long` and `go doc github.com/podhmo/zuru/task` for the current contracts.
+Executable demos for learning zuru by observing its event stream. They are examples, not the canonical API reference. Use `zuru help --long` and `go doc github.com/podhmo/zuru/task` for the current contracts. The generated HTML site captures human-oriented `ZURU_REPORT_FORMAT=text` output for readability; JSONL remains the canonical machine-readable contract.
 
 ## Prerequisites
 
@@ -44,7 +44,12 @@ zuru run | jq -r 'select(.type == "error") | .data.error.kind + ": " + .data.err
 | [04-files-dry-run](04-files-dry-run/) | Filesystem effects and dry-run | `os.WriteFile`, `os.MkdirAll`, `task.Target`, `--dry-run`, `--trace-effects` | `effect.start/end`, `log`, `run.end` |
 | [05-record-replay-testing](05-record-replay-testing/) | Taskfile testing strategy | tagged pure helper tests, command record/replay, output-dependent control flow | replay `cmd.start`, `log`, `run.end` |
 | [06-project-layout](06-project-layout/) | Multi-file and subdirectory layouts | repeated `-f`, helper files, subdirectory Taskfiles, `task.RunIn`, recursive zuru subprocesses | `cmd.stdout` carrying child JSONL, `log` |
-| [07-error-taxonomy](07-error-taxonomy/) | Failure diagnosis | task, command, dependency, cycle, and usage errors | `error`, failing `task.end/cmd.end`, terminal `run.end` |
+| [07-error-taxonomy](07-error-taxonomy/) | Failure diagnosis | task, command, dependency, exit, cycle, and usage errors | `error`, failing `task.end/cmd.end`, terminal `run.end` |
+| [08-output-formats](08-output-formats/) | Output modes | JSONL contract, `--format text`, `ZURU_REPORT_FORMAT`, `--quiet`, diagnostic logs | text rendering, quiet failure diagnostics, terminal `run.end` |
+
+## HTML rendering
+
+The GitHub Pages workflow renders each example README, source file, and curated command capture into a static site. Generate the same site locally with `sh scripts/examples-html.sh` from the repository root. Captured zuru commands run with `ZURU_REPORT_FORMAT=text`, so the pages show the same human-oriented output a local reader would see. Use the JSONL commands in each README when consuming events programmatically.
 
 ## Shared conventions
 

@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/podhmo/zuru/task"
 )
@@ -35,6 +36,12 @@ func SlowDependency() error {
 		return err
 	}
 	task.Log("slow sibling completed")
+	return nil
+}
+
+// ExitError intentionally requests interpreter process termination.
+func ExitError() error {
+	os.Exit(0)
 	return nil
 }
 

@@ -11,6 +11,7 @@ zuru run
 zuru run 'Greet:podhmo,2,true'
 zuru run --task-json '{"name":"Greet","params":{"name":"podhmo","count":2,"excited":true}}'
 zuru run --task-json '{"name":"Tags","params":{"values":["alpha","beta"]}}'
+zuru run 'Join:alpha,beta'
 ZURU_EXAMPLE_NAME=podhmo zuru run Whoami
 ```
 
@@ -21,6 +22,7 @@ ZURU_EXAMPLE_NAME=podhmo zuru run Whoami
 - `Default` is selected when `zuru run` has no task argument.
 - positional scalar arguments are parsed using the Go parameter types.
 - `[]string` parameters require `--task-json`.
+- variadic `...string` parameters accept trailing positional values.
 - `task.Log` emits semantic `log` events; `fmt.Println` emits incidental `script.output`.
 - top-level `task` and `span_id` fields carry attribution when zuru knows it.
 
