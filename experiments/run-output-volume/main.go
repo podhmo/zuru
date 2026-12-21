@@ -22,6 +22,7 @@ type measurement struct {
 type event struct {
 	Type string         `json:"type"`
 	Data map[string]any `json:"data"`
+	Raw  []byte         `json:"-"`
 }
 
 type scenario struct {
@@ -165,8 +166,7 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 		}
 		path, _ := ev.Data["run_record_path"].(string)
 		recordPath = path
-		line, _ := json.Marshal(ev)
-		summary.Write(line)
+		summary.Write(ev.Raw)
 		summary.WriteByte('\n')
 	}
 	if recordPath == "" {
@@ -236,6 +236,7 @@ func decodeEvents(data []byte) ([]event, error) {
 		if err := json.Unmarshal(line, &ev); err != nil {
 			return nil, fmt.Errorf("decode event %q: %w", strings.TrimSpace(string(line)), err)
 		}
+		ev.Raw = append([]byte(nil), line...)
 		out = append(out, ev)
 	}
 	return out, nil
