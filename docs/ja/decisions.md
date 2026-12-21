@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-21: short and long help split
+
+**決定:** `zuru help` / `--help` / `-h` は compact overview とし、usage、output format、task selection までを表示する。`Execution model` 以降の詳細は `zuru help --long` にだけ表示し、short help は `--long` への導線を示す。`--detail` alias は設けない。
+
+**理由:** plain text help は人間が直接読む surface なので、machine-readable event と違って全詳細を毎回出すと初回表示が長すぎる。一方、execution model、effect tracing、command replay、composition、runtime boundary、API inventory は operational semantics の入口として必要である。`--long` と `--detail` のどちらでも表現できるが、拡張表示であることが名前から分かり、利用者が最初に挙げた `--long` を canonical にする。alias を増やすと discovery と document の記述が分かれる。
+
+**影響:** short help だけでは dry-run/replay、quiet diagnostics、subdirectory composition、runtime boundary、Taskfile API quick reference を読めない。これらを必要とする人と agent は `zuru help --long` を使う。`zuru help` が plain text で event stream を作らない例外仕様は変えない。
+
+**証拠:** [`TestShortHelpPointsToLongHelp`](../../cmd/zuru/main_test.go)、[`TestLongHelpDocumentsTraceAndCompositionContracts`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-21: human text report format and plain help
 
 **決定:** operational output の default は JSONL のままとし、人間向け表示は opt-in の text report format にする。選択 surface は global flag `--format jsonl|text` と environment variable `ZURU_REPORT_FORMAT=jsonl|text` とし、explicit な CLI flag を environment variable より優先する。`--format` は command の前後どちらにも書ける。`zuru help` / `--help` / `-h` は event stream を作らず、常に plain text だけを出す。text format は presentation convenience であり、envelope、span、schema version、全 metadata の再現性を持たない。quiet diagnostic log は stdout format に関係なく full JSONL のままとする。この判断は 2026-12-19 の「human-readable rendering は主出力に混ぜない」を、opt-in rendering を認める形で supersede する。

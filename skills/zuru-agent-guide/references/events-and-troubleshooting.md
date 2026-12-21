@@ -131,7 +131,7 @@ absolute-path-dependent.
 A command absent from the fixture is a test-infrastructure failure, not a normal
 command failure. Keep the invocation close to the recorded one, including argv,
 working directory, environment-relevant behavior, and parallelism. Stdin keying
-constraints are in `zuru help`; non-rewindable streaming stdin cannot be used
+constraints are in `zuru help --long`; non-rewindable streaming stdin cannot be used
 for record/replay.
 
 ## Common symptoms and next actions
