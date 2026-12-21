@@ -66,12 +66,12 @@ A successful quiet run prints nothing. Failures print only error diagnostics and
 ## Help and version
 
 ```sh
-zuru --help
+zuru help
 zuru help --long
-zuru --version
+zuru version
 ```
 
-`zuru help` and `zuru version` are also available. Help is always plain text: compact by default, with execution model, tracing, composition, runtime, API, tooling, and version details in `--long`. Version output follows the selected report format.
+Help is always plain text: compact by default, with execution model, tracing, composition, runtime, API, tooling, and version details in `--long`. Version output follows the selected report format.
 
 ## Taskfile API
 

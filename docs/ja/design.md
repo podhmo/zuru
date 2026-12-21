@@ -207,10 +207,7 @@ zuru [--format jsonl|text] run [-f Taskfile.go ...] [--dry-run] [--trace-effects
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
 zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod","dry_run":true}}'
 zuru version
-zuru --version
 zuru help [--long]
-zuru --help
-zuru -h
 ```
 
 - default Taskfile は `./Taskfile.go`。複数 file を読む場合は `-f` を繰り返す
@@ -224,7 +221,7 @@ zuru -h
 - `--format` は output representation を選ぶ global flag とし、値は `jsonl` / `text` だけを受理する。command の前後どちらにも書ける。`ZURU_REPORT_FORMAT` でも同じ値を指定でき、explicit な `--format` は environment variable より優先する。短 option は必要になってから追加する。machine consumer は default の JSONL を使い、text renderer は人間向けの presentation convenience に留める
 - diagnostic log mirror は quiet mode と text format で有効にする。full JSONL event stream を OS temporary directory の file に mirror し、成功時は削除、失敗・usage error・cancellation 時は保持する。保持した path は terminal `run.end` event の `data.diagnostic_log_path` に入れる。diagnostic log は observability artifact であり command replay fixture ではない。command/script output を verbatim に含み secret を含み得るため、sensitive artifact として扱う。SIGKILL や host crash で cleanup できなかった場合は成功 run の log も残り得る。diagnostic log への write error は `kind:"internal"` の error event で報告し、他の failure がない場合は run を exit status 3 の error にする。その場合の `run.end` には `diagnostic_log_incomplete:true` を入れる
 - 引数なしは usage error とし、error message は `zuru help` を案内する
-- `zuru help` / `--help` / `-h` は event stream を作らず、常に人間向け plain text だけを出す。default help は usage、output format、task selection までの compact overview とし、`Execution model` 以降の詳細は `zuru help --long` にだけ出す。short help は `zuru help --long` への導線を示す。`zuru version` / `--version` は default では `version` event を出し、text format では plain text を出す
+- `zuru help` / `zuru version` を canonical command とする。`--help` / `-h` / `--version` は conventional alias として受理するが hidden alias とし、help や README などの canonical usage には表示しない。help は event stream を作らず、常に人間向け plain text だけを出す。default help は usage、output format、task selection までの compact overview とし、`Execution model` 以降の詳細は `zuru help --long` にだけ出す。short help は `zuru help --long` への導線を示す。version は default では `version` event を出し、text format では plain text を出す
 - writer 向け public `task` API reference の canonical source は `go doc github.com/podhmo/zuru/task` / pkg.go.dev とする。binary には full reference を埋め込まないが、`zuru help --long` は compact な API inventory と exact reference への導線を示し、`zuru init` は representative starter Taskfile を生成する。dry-run/replay など CLI operational semantics の入口は long help text に残す
 
 `zuru list` は `task.info` event を task ごとに出す。default では `run` / `list` / `doctor` / `init` / `version` は `run.start` から `run.end` までの event stream にし、agent が stream の終端と status を同じ手順で判定できるようにする。plain text の `help` はこの invariant の例外とする。`run --quiet` は stdout に対するこの invariant の明示的な opt-out であり、成功時は stdout に event stream を作らず、失敗時だけ error diagnostics を残す。text format は JSONL event を emitter 内部で rendering する。machine readable contract の canonical form は JSONL のままとし、text rendering側に envelope、span、schema version、全 metadata の再現性は持たせない。ただし quiet mode と text format では full event stream 自体を diagnostic log に mirror し、失敗・usage error・cancellation 時には保持する。
