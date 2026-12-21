@@ -58,8 +58,11 @@ ZURU_REPORT_FORMAT=text zuru run Build
 
 The renderer is a presentation convenience, not a machine contract. It omits
 envelope and span metadata. Agents should consume the default JSONL directly
-rather than scraping the rendered form. For detailed ad-hoc filtering, keep the
-default JSONL and use JSON tooling:
+rather than scraping the rendered form. Because text stdout is lossy, zuru
+mirrors the full JSONL event stream to a temporary diagnostic log in text mode;
+successful invocations delete it, while failures, usage errors, and
+cancellations retain it and print `diagnostic_log_path`. For detailed ad-hoc
+filtering, keep the default JSONL and use JSON tooling:
 
 ```sh
 zuru list | jq -r 'select(.type=="task.info") | [.data.name,.data.doc] | @tsv'
@@ -69,8 +72,8 @@ zuru run Build | jq -r 'select(.type=="run.end")'
 `zuru run --quiet` / `-q` is the opt-in mode for side-effect-only execution:
 successful runs print nothing and delete their temporary diagnostic log. In the
 default format, failures print `error` and terminal `run.end` events; text format
-renders the same failure summary as plain text. On failure, the diagnostic log
-path points to the retained full JSONL event stream. Do not use quiet mode when
+renders the same failure summary as plain text. Quiet and text-mode diagnostic
+logs contain the retained full JSONL event stream. Do not use quiet mode when
 consuming events in realtime; inspect the diagnostic log afterward when a quiet
 run fails. Treat that log as sensitive because command/script output is stored
 verbatim. If the log could not be written completely, zuru reports an internal
