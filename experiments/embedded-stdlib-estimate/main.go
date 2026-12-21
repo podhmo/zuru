@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -344,7 +345,6 @@ func observeRuntimeLoads(root, zuru string) ([]string, error) {
 }
 
 func sourceClosure(resolver resolve.Resolver, engine *minigo.Engine, seeds []string) (map[string]packageInfo, error) {
-	ctx := context.Background()
 	out := map[string]packageInfo{}
 	queue := append([]string(nil), seeds...)
 	queued := map[string]bool{}
@@ -357,7 +357,7 @@ func sourceClosure(resolver resolve.Resolver, engine *minigo.Engine, seeds []str
 		if _, ok := out[path]; ok {
 			continue
 		}
-		meta, err := resolver.Locate(ctx, "", path)
+		meta, err := locateSourcePackage(resolver, path)
 		if err != nil {
 			return nil, fmt.Errorf("locate %s: %w", path, err)
 		}
@@ -379,7 +379,7 @@ func sourceClosure(resolver resolve.Resolver, engine *minigo.Engine, seeds []str
 				return nil, err
 			}
 			for _, imported := range imports {
-				if imported == "C" || !isStdlibImport(imported) || engine.BoundOf(imported) != nil {
+				if imported == "C" || !isSourcePackageImport(imported) || engine.BoundOf(imported) != nil {
 					continue
 				}
 				if !queued[imported] {
@@ -513,6 +513,45 @@ func copyFile(source, target string, mode os.FileMode) error {
 		return copyErr
 	}
 	return closeErr
+}
+
+func locateSourcePackage(resolver resolve.Resolver, path string) (*resolve.PackageMeta, error) {
+	meta, err := resolver.Locate(context.Background(), "", path)
+	if err == nil {
+		return meta, nil
+	}
+	if dir, ok := vendoredStdlibDir(path); ok {
+		return resolve.ReadPackageFiles(dir, path, resolve.BuildConfig{})
+	}
+	return nil, err
+}
+
+func isSourcePackageImport(path string) bool {
+	if isStdlibImport(path) {
+		return true
+	}
+	_, ok := vendoredStdlibDir(path)
+	return ok
+}
+
+func vendoredStdlibDir(path string) (string, bool) {
+	if !strings.HasPrefix(path, "golang.org/x/") {
+		return "", false
+	}
+	dir := filepath.Join(goroot(), "src", "vendor", filepath.FromSlash(path))
+	info, err := os.Stat(dir)
+	return dir, err == nil && info.IsDir()
+}
+
+func goroot() string {
+	if root := runtime.GOROOT(); root != "" {
+		return root
+	}
+	out, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
 }
 
 func isStdlibImport(path string) bool {
