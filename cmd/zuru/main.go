@@ -180,7 +180,21 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 				status, code = "error", 3
 			}
 		}
-		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, diagnosticLogPath, diagnosticLogIncomplete, runRecordPath, runRecordIncomplete)
+		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, diagnosticLogPath, diagnosticLogIncomplete, runRecordPath, runRecordIncomplete, func(_ error, data map[string]any) {
+			if mirror.diagnosticErr != nil {
+				data["diagnostic_log_incomplete"] = true
+				if diagnosticLogPath != "" {
+					data["diagnostic_log_path"] = diagnosticLogPath
+				}
+			}
+			if mirror.runRecordErr != nil {
+				data["run_record_incomplete"] = true
+			}
+			if code == 0 {
+				data["status"] = "error"
+				data["exit_code"] = 3
+			}
+		})
 	}
 	finishUsageWithDiagnostics := func(message string) int {
 		setupErr := setupModeDiagnosticLog(false)
@@ -542,11 +556,7 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 	e.Emit("run.start", data)
 }
 
-func emitRunEnd(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int) int {
-	return emitRunEndWithArtifacts(e, started, status, code, taskStartedCount, taskInfoCount, commandCount, "", false, "", false)
-}
-
-func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, diagnosticLogPath string, diagnosticLogIncomplete bool, runRecordPath string, runRecordIncomplete bool) int {
+func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, diagnosticLogPath string, diagnosticLogIncomplete bool, runRecordPath string, runRecordIncomplete bool, onMirrorError func(error, map[string]any)) int {
 	data := map[string]any{
 		"status":             status,
 		"exit_code":          code,
@@ -567,8 +577,16 @@ func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status st
 	if runRecordIncomplete {
 		data["run_record_incomplete"] = true
 	}
-	e.Emit("run.end", data)
-	return code
+	finalCode := code
+	e.EmitContextWithMirrorErrorHandler("run.end", "", "", "", data, func(err error) {
+		if onMirrorError != nil {
+			onMirrorError(err, data)
+		}
+		if code, ok := data["exit_code"].(int); ok {
+			finalCode = code
+		}
+	})
+	return finalCode
 }
 
 type zuruProvenance struct {

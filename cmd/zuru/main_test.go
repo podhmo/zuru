@@ -125,6 +125,19 @@ func (f *failingEventLog) Write([]byte) (int, error) { return 0, errEventLogWrit
 func (f *failingEventLog) Close() error              { return nil }
 func (f *failingEventLog) Name() string              { return f.name }
 
+type failOnRunEndEventLog struct {
+	name string
+}
+
+func (f *failOnRunEndEventLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(`"type":"run.end"`)) {
+		return 0, errEventLogWrite
+	}
+	return len(p), nil
+}
+func (f *failOnRunEndEventLog) Close() error { return nil }
+func (f *failOnRunEndEventLog) Name() string { return f.name }
+
 func runCLI(t *testing.T, args ...string) (int, []testEvent) {
 	t.Helper()
 	var buf bytes.Buffer
@@ -721,6 +734,36 @@ func Default() {}
 	end := eventsOfType(events, "run.end")[0]
 	if end.Data["status"] != "error" || end.Data["exit_code"] != float64(3) || end.Data["run_record_incomplete"] != true || end.Data["run_record_path"] != recordPath {
 		t.Fatalf("run record failure run.end mismatch: %#v", end.Data)
+	}
+}
+
+func TestRunRecordFinalWriteFailureUpdatesTerminalEvent(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default succeeds.
+func Default() {}
+`,
+	})
+	recordPath := filepath.Join(t.TempDir(), "final-write-failure.jsonl")
+	old := createRunRecord
+	createRunRecord = func(_, _ string) (eventLogFile, error) {
+		return &failOnRunEndEventLog{name: recordPath}, nil
+	}
+	t.Cleanup(func() { createRunRecord = old })
+
+	code, events := runCLI(t, "run", "--quiet", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 3 {
+		t.Fatalf("exit code = %d, want 3: %#v", code, events)
+	}
+	if len(events) != 1 || events[0].Type != "run.end" {
+		t.Fatalf("final write failure event types mismatch: %#v", events)
+	}
+	end := events[0].Data
+	if end["status"] != "error" || end["exit_code"] != float64(3) || end["run_record_incomplete"] != true || end["run_record_path"] != recordPath {
+		t.Fatalf("final write failure run.end mismatch: %#v", end)
 	}
 }
 
