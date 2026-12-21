@@ -147,7 +147,7 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 		return nil, err
 	}
 
-	stdout, stderr, code, err := runCommand(dir, zuru, "run", "-f", taskfile, sc.task)
+	stdout, stderr, code, err := runCommand(dir, zuru, "--format=jsonl", "run", "-f", taskfile, sc.task)
 	if err != nil {
 		return nil, err
 	}
@@ -177,7 +177,7 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 		return nil, err
 	}
 
-	showStdout, showStderr, showCode, err := runCommand(dir, zuru, "show", "-f", taskfile, "last", "--failed")
+	showStdout, showStderr, showCode, err := runCommand(dir, zuru, "--format=jsonl", "show", "-f", taskfile, "last", "--failed")
 	if err != nil {
 		return nil, err
 	}
@@ -185,7 +185,7 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 		return nil, fmt.Errorf("show exit code = %d: stderr=%s stdout=%s", showCode, showStderr, showStdout)
 	}
 
-	quietStdout, quietStderr, quietCode, err := runCommand(dir, zuru, "run", "-f", taskfile, "--quiet", sc.task)
+	quietStdout, quietStderr, quietCode, err := runCommand(dir, zuru, "--format=jsonl", "run", "-f", taskfile, "--quiet", sc.task)
 	if err != nil {
 		return nil, err
 	}
