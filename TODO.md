@@ -18,7 +18,7 @@
   - [ ] **E1: agent evaluation set を作る** — 既存の A–I 課題 matrix をエージェントに解かせ、成功率、消費トークン、成功までの試行回数を測る。
   - [ ] **E2: embedded stdlib を見積もる** — 実際に使われる source-only stdlib package の集合と埋め込み時のバイナリサイズを測る。
   - [x] **E3: run 出力量を計測する** — 代表的な run について全量 JSONL、要約、`show --failed` のバイト数とトークン数を比較する。
-  - [ ] **E4: in-process delegation の前提を検証する** — minigo で task 単位の virtual cwd が実現できるか、non-main package の Taskfile を直接実行できるかを確認する。
+  - [x] **E4: in-process delegation の前提を検証する** — minigo で task 単位の virtual cwd が実現できるか、non-main package の Taskfile を直接実行できるかを確認する。
   - [ ] **E5: graph 作成モードの成立度を測る** — `examples/` の Taskfile で「依存は先頭で宣言」規約がどれだけ自然に満たされるか、graph 作成モードで見落とす依存を確認する。
 - [-] **repository maintenance を roadmap scale に合わせる** — 機能追加前に test、experiment、upstream compatibility、design document の管理コストを下げる。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [x] **`cmd/zuru/main_test.go` を分割する** — 約3300行の test を領域ごとの contract test に分け、event schema validation と組み合わせる。
