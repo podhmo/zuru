@@ -250,12 +250,12 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 1行につき1つの JSON object を出す。共通 field は次の通り。
 
 ```json
-{"v":2,"seq":42,"ts":"2026-12-19T10:00:00.000000000Z","run_id":"01K...","type":"cmd.stdout","span_id":"s7","parent_span_id":"s3","task":"Build","data":{"stream":"stdout","text":"ok"}}
+{"v":4,"seq":42,"ts":"2026-12-19T10:00:00.000000000Z","run_id":"01K...","type":"cmd.stdout","span_id":"s7","parent_span_id":"s3","task":"Build","data":{"stream":"stdout","text":"ok"}}
 ```
 
 | field | 必須 | 意味 |
 | --- | --- | --- |
-| `v` | yes | event schema version。現在値は 3 |
+| `v` | yes | event schema version。現在値は 4 |
 | `seq` | yes | process 内で単調増加する整数。並列出力の全順序を表す |
 | `ts` | yes | event 発生時刻。UTC の RFC3339Nano |
 | `run_id` | yes | zuru process 1回を表す ID |
@@ -291,7 +291,7 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 | `effect.start` | filesystem effect 開始または dry-run 予定 | op、path、dry_run |
 | `effect.end` | filesystem effect 終了または dry-run skip | status、duration_ms、error object |
 
-`run.end` では task 関連 count を command ごとの曖昧な `task_count` に入れず、2つの field に分ける。`task_started_count` は emit された `task.start` lifecycle invocation 数とし、dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`task_info_count` は emit された `task.info` event 数とする。`run` では通常 `task_info_count` が 0、`list` では task を実行しないため `task_started_count` が 0 になる。schema v1 では `task_count` は explicit top-level task 数、schema v2 では command によって task invocation 数または task discovery 数を意味した。曖昧な `task_count` を明示的な2 field へ分ける意味変更を schema version 3 とする。
+`run.end` では task 関連 count を command ごとの曖昧な `task_count` に入れず、2つの field に分ける。`task_started_count` は emit された `task.start` lifecycle invocation 数とし、dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`task_info_count` は emit された `task.info` event 数とする。`run` では通常 `task_info_count` が 0、`list` では task を実行しないため `task_started_count` が 0 になる。schema v1 では `task_count` は explicit top-level task 数、schema v2 では command によって task invocation 数または task discovery 数を意味した。曖昧な `task_count` を明示的な2 field へ分ける意味変更を schema version 3 とする。schema version 4 では temporary diagnostic log mirror の廃止に伴い `diagnostic_log_path` / `diagnostic_log_incomplete` を取り除き、run record 参照を canonical にする。
 
 `run.end` の `failure_digest` は status が `error` の `task.end` / `cmd.end` ごとの entry array とする。entry は `type` (`task` / `command`)、`span_id`、optional な `task`、その span に対応する `stderr_tail` を持つ。`stderr_tail` は `cmd.stderr` line の末尾最大3行とし、dependency の失敗を親 task から辿れるように parent span chain にも伝播する。error がない run では field を省略する。cancellation は failure digest の対象外とする。
 

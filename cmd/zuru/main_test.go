@@ -16,6 +16,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	zuruevents "github.com/podhmo/zuru/internal/events"
 )
 
 type testEvent struct {
@@ -24,6 +26,7 @@ type testEvent struct {
 	SpanID       string         `json:"span_id"`
 	ParentSpanID string         `json:"parent_span_id"`
 	Data         map[string]any `json:"data"`
+	V            int            `json:"v"`
 	Seq          int            `json:"seq"`
 	RunID        string         `json:"run_id"`
 }
@@ -39,7 +42,7 @@ func decodeEvents(t *testing.T, b []byte) []testEvent {
 		if err := json.Unmarshal(line, &ev); err != nil {
 			t.Fatalf("output line is not JSONL: %q: %v", line, err)
 		}
-		if ev.Type == "" || ev.Seq == 0 || ev.RunID == "" {
+		if ev.Type == "" || ev.V != zuruevents.SchemaVersion || ev.Seq == 0 || ev.RunID == "" {
 			t.Fatalf("event lacks common fields: %s", line)
 		}
 		if len(out) != 0 && ev.Seq <= out[len(out)-1].Seq {

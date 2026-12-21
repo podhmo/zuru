@@ -11,7 +11,7 @@
 
 ## 2026-12-22: output formats are run-record projections
 
-**決定:** `zuru run` における jsonl / text / quiet の違いは、記録内容ではなく同じ full JSONL event stream の見せ方の違いとする。persistent run record に一度だけ streaming mirror し、default JSONL stdout はその raw projection、text format は lossy rendering、quiet mode は failure diagnostics だけを残す filtering とする。失敗時だけの temporary diagnostic log mirror は廃止する。text format の失敗時 terminal rendering には `run_record_path` を出し、詳細調査は `zuru show` に統一する。これは 2026-12-21 の text format diagnostic mirror と quiet diagnostic mirror のうち run 実行に関する部分を supersede する。CLI usage error、list、doctor、init、version は引き続き run record を作らない。
+**決定:** `zuru run` における jsonl / text / quiet の違いは、記録内容ではなく同じ full JSONL event stream の見せ方の違いとする。persistent run record に一度だけ streaming mirror し、default JSONL stdout はその raw projection、text format は lossy rendering、quiet mode は failure diagnostics だけを残す filtering とする。失敗時だけの temporary diagnostic log mirror は廃止する。text format の失敗時 terminal rendering には `run_record_path` を出し、詳細調査は `zuru show` に統一する。`diagnostic_log_path` / `diagnostic_log_incomplete` の削除に伴い event schema version は 4 とする。これは 2026-12-21 の text format diagnostic mirror と quiet diagnostic mirror のうち run 実行に関する部分を supersede する。CLI usage error、list、doctor、init、version は引き続き run record を作らない。
 
 **理由:** persistent run record が成功・失敗のどちらでも full event stream を保持するようになったため、同じ内容を OS temporary directory の diagnostic log に二重保存する必要がなくなった。recording を一箇所にすると、output format ごとの特例、cleanup 条件、write failure handling、`diagnostic_log_path` / `diagnostic_log_incomplete` の schema surface を減らせる。agent も人間も、失敗後の調査入口を `zuru show` に統一できる。
 
