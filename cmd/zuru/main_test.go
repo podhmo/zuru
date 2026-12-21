@@ -819,6 +819,44 @@ func Deploy(env string, retries int, dryRun bool, tags []string) error {
 	}
 }
 
+func TestRerunFailedPreservesLargeIntegerArgs(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "errors"
+    "fmt"
+    "github.com/podhmo/zuru/task"
+)
+
+// Check validates a large integer.
+func Check(n int) error {
+    if task.Env("ZURU_TEST_FAIL") == "1" {
+        return errors.New("boom")
+    }
+    if n != 9007199254740993 {
+        return fmt.Errorf("got %d", n)
+    }
+    return nil
+}
+`,
+	})
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	t.Setenv("ZURU_TEST_FAIL", "1")
+	code, _ := runCLI(t, "run", "-f", taskfile, "Check:9007199254740993")
+	if code != 1 {
+		t.Fatalf("initial exit code = %d, want 1", code)
+	}
+
+	t.Setenv("ZURU_TEST_FAIL", "0")
+	code, events := runCLI(t, "run", "-f", taskfile, "--rerun-failed", "last")
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+}
+
 func TestRerunFailedSelectsOuterFailedTask(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

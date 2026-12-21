@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 
@@ -34,7 +35,9 @@ func scanRerunFailedTasks(path string) ([]runner.TaskSpec, error) {
 	sawRunEnd := false
 	err := readStoredEventLines(path, func(line []byte, lineNumber int) error {
 		var ev rerunEvent
-		if err := json.Unmarshal(line, &ev); err != nil {
+		dec := json.NewDecoder(bytes.NewReader(line))
+		dec.UseNumber()
+		if err := dec.Decode(&ev); err != nil {
 			return fmt.Errorf("%s:%d: invalid JSONL event: %w", path, lineNumber, err)
 		}
 		if ev.SpanID != "" && ev.ParentSpanID != "" {
@@ -43,7 +46,11 @@ func scanRerunFailedTasks(path string) ([]runner.TaskSpec, error) {
 		switch ev.Type {
 		case "task.start":
 			if ev.SpanID != "" && ev.Data.Name != "" {
-				starts[ev.SpanID] = rerunInvocation{name: ev.Data.Name, args: append([]any(nil), ev.Data.Args...)}
+				args := append([]any(nil), ev.Data.Args...)
+				for i, arg := range args {
+					args[i] = rerunJSONValue(arg)
+				}
+				starts[ev.SpanID] = rerunInvocation{name: ev.Data.Name, args: args}
 			}
 		case "task.end":
 			if ev.Data.Status == "error" {
@@ -76,6 +83,20 @@ func scanRerunFailedTasks(path string) ([]runner.TaskSpec, error) {
 		specs = append(specs, runner.TaskSpec{Name: inv.name, Args: append([]any(nil), inv.args...)})
 	}
 	return specs, nil
+}
+
+func rerunJSONValue(v any) any {
+	n, ok := v.(json.Number)
+	if !ok {
+		return v
+	}
+	if i, err := n.Int64(); err == nil {
+		return i
+	}
+	if f, err := n.Float64(); err == nil {
+		return f
+	}
+	return v
 }
 
 func hasFailedTaskAncestor(spanID string, parentBySpan map[string]string, failed map[string]bool) bool {
