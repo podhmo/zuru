@@ -651,6 +651,18 @@ func Default() error {
 	}
 }
 
+func TestMissingTaskfileDoesNotCreateRunRecordDirectories(t *testing.T) {
+	root := t.TempDir()
+	missing := filepath.Join(root, "missing", "nested")
+	code, events := runCLI(t, "run", "-f", filepath.Join(missing, "Taskfile.go"))
+	if code == 0 {
+		t.Fatalf("exit code = 0, want failure: %#v", events)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Fatalf("missing taskfile parent exists or stat failed unexpectedly: %v", err)
+	}
+}
+
 func TestQuietRunRecordKeepsSuppressedEvents(t *testing.T) {
 	useDiagnosticLogDir(t)
 	dir := writeFixture(t, map[string]string{

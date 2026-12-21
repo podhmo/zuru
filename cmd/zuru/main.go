@@ -31,6 +31,13 @@ var createDiagnosticLog = func() (eventLogFile, error) {
 }
 
 var createRunRecord = func(dir, runID string) (eventLogFile, error) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, fmt.Errorf("stat taskfile directory: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("taskfile directory %q is not a directory", dir)
+	}
 	root := filepath.Join(dir, ".zuru", "runs")
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
