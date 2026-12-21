@@ -42,6 +42,17 @@ func Build() error {
 
 The working directory at runtime is the directory containing the Taskfile.
 
+## Output formats
+
+Operational output is JSON Lines (JSONL) by default so agents can consume typed events directly. For interactive use, select the human-oriented text renderer with either the CLI flag or the environment variable:
+
+```sh
+zuru run --format text
+ZURU_REPORT_FORMAT=text zuru run
+```
+
+`--format` accepts `jsonl` or `text`, may appear before or after the command, and overrides `ZURU_REPORT_FORMAT`. Machine consumers should use the default JSONL stream. `zuru run --quiet` diagnostic logs always remain full JSONL even when stdout uses text format.
+
 ## Quiet execution
 
 For side-effect-only runs where the JSONL event stream is not consumed, use `--quiet` (or `-q`):
@@ -59,11 +70,7 @@ zuru --help
 zuru --version
 ```
 
-`zuru help` and `zuru version` are also available. Because the output is JSONL, humans who want to read only the help text can extract it as follows:
-
-```sh
-zuru --help | jq -r 'select(.type == "help") | .data.text'
-```
+`zuru help` and `zuru version` are also available. Help is always plain text. Version output follows the selected report format: a `version` JSONL event by default, or plain text with `--format text` / `ZURU_REPORT_FORMAT=text`.
 
 ## Taskfile API
 

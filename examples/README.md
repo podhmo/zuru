@@ -26,7 +26,7 @@ zuru list
 zuru run
 ```
 
-All operational output is JSONL. Useful ad-hoc filters:
+Operational output is JSONL by default (help is plain text). Useful ad-hoc filters:
 
 ```sh
 zuru run | jq -r 'select(.type == "log") | .task + ": " + .data.message'

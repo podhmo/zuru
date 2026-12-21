@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-21: human text report format and plain help
+
+**決定:** operational output の default は JSONL のままとし、人間向け表示は opt-in の text report format にする。選択 surface は global flag `--format jsonl|text` と environment variable `ZURU_REPORT_FORMAT=jsonl|text` とし、explicit な CLI flag を environment variable より優先する。`--format` は command の前後どちらにも書ける。`zuru help` / `--help` / `-h` は event stream を作らず、常に plain text だけを出す。text format は presentation convenience であり、envelope、span、schema version、全 metadata の再現性を持たない。quiet diagnostic log は stdout format に関係なく full JSONL のままとする。この判断は 2026-12-19 の「human-readable rendering は主出力に混ぜない」を、opt-in rendering を認める形で supersede する。
+
+**理由:** zuru の canonical contract は agent が consume する typed event stream だが、interactive use で lifecycle metadata や envelope まで JSONLのまま読む必要はない。CLI naming は用途が representation selection なので `--format` を canonical にする。`--output` は AWS / kubectl 系では format、build / transfer tool 系では output destination を意味し、意味が分かれる。GitHub CLI の `--json` / `--jq` / `--template` 型は JSON 加工 surface が中心で、zuru の fixed enum (`jsonl` / `text`) には過剰である。Docker の `--format` は template も受けるが、少なくとも format 選択の意味で使われており、zuruでは fixed enum に限定する。alias を増やさず、env var 名と旗名を無理に一致させるよりも一般的な CLI surface を優先する。help は machine-readable event の primary output ではなく、人間が直接読む例外 surface とする。
+
+**影響:** machine consumer は default JSONL を使い、text rendering を parseしない。`help` event は発行されず、help command は `run.start` / `run.end` invariant の例外になる。`version`、usage error、list、run、doctor、init は default JSONLを維持する。text modeでも command/script output と error は時系列で読めるようにし、quiet failure では diagnostic log path を plain text に残す。
+
+**証拠:** [output format CLI surface の調査](../sketch/ja/2026-12-21-output-format-cli-surface.md)、[`TestTextOutputFormatRun`](../../cmd/zuru/main_test.go)、[`TestTextOutputFormatListFromEnvironment`](../../cmd/zuru/main_test.go)、[`TestQuietTextRunKeepsJSONLDiagnosticLog`](../../cmd/zuru/main_test.go)、[AWS CLI output formats](https://docs.aws.amazon.com/cli/latest/userguide/cli-usage-output-format.html)、[kubectl output formats](https://kubernetes.io/docs/reference/kubectl/quick-reference/)、[Docker `--format`](https://docs.docker.com/engine/cli/formatting/)、[GitHub CLI formatting](https://cli.github.com/manual/gh_help_formatting)
+
 ## 2026-12-21: quiet run mode
 
 **決定:** `zuru run --quiet` / `-q` は、観測用 event stream を consume しない実行向けの opt-in suppression mode とする。stdout から routine lifecycle、load、script output、command output、log、effect event を落とし、成功時は stdout に何も出さない。ただし full JSONL event stream は OS temporary directory の diagnostic log file に mirror し、成功時は削除、失敗・usage error・cancellation 時は保持する。保持した path は terminal `run.end` event の `data.diagnostic_log_path` に入れる。`list` / `help` / `version` / `doctor` / `init` には適用しない。

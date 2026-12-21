@@ -24,8 +24,9 @@ zuru doctor
 
 `zuru init` writes a representative starter `Taskfile.go`. `zuru list`
 discovers tasks without executing package initialization; `zuru run` executes
-`Default` when no task is named. Operational output is JSON Lines on stdout,
-including help text.
+`Default` when no task is named. Operational output is JSON Lines on stdout
+by default; help is the plain-text exception. Use `--format text` or
+`ZURU_REPORT_FORMAT=text` only for human-oriented reading, not machine consumers.
 
 For editor and type-check support, the Taskfile's module must require
 `github.com/podhmo/zuru`. Runtime execution can work module-less because zuru
