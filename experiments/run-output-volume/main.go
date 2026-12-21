@@ -114,6 +114,13 @@ func run() error {
 	if len(os.Args) > 1 {
 		zuru = os.Args[1]
 	}
+	if strings.ContainsAny(zuru, `/\`) {
+		abs, err := filepath.Abs(zuru)
+		if err != nil {
+			return err
+		}
+		zuru = abs
+	}
 	encoding, err := tiktoken.GetEncoding("cl100k_base")
 	if err != nil {
 		return err
