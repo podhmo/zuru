@@ -6,7 +6,16 @@ for humans using zuru through an agent.
 ## Consume stdout as JSONL
 
 In the default format, every operational line on stdout is one JSON object.
-Help is the plain-text exception. Treat `run.end` as the terminal status:
+Help is the plain-text exception. Retrieve the canonical JSON Schema from the
+binary instead of transcribing event shapes by hand:
+
+```sh
+zuru help events > zuru-events.schema.json
+```
+
+`zuru list` emits `task.info.data.params` for positional ordering and variadic
+metadata, plus additive `params_schema` for the named `--task-json` `params`
+object. Treat `run.end` as the terminal status:
 
 ```sh
 zuru run Build > events.jsonl
