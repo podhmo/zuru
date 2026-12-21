@@ -68,6 +68,9 @@ func runShow(stdout io.Writer, opts cliOptions, format zuruevents.Format) int {
 			emitShowError(stdout, format, "load", path, err)
 			return 1
 		}
+	} else if err := validateStoredEventLines(path); err != nil {
+		emitShowError(stdout, format, "load", path, err)
+		return 1
 	}
 	if err := writeStoredEvents(stdout, path, selection, format); err != nil {
 		emitShowError(stdout, format, "internal", "write show output", err)
@@ -195,6 +198,16 @@ func readStoredEventLines(path string, handle func(line []byte, lineNumber int) 
 			return readErr
 		}
 	}
+}
+
+func validateStoredEventLines(path string) error {
+	return readStoredEventLines(path, func(line []byte, lineNumber int) error {
+		var ev storedEventMeta
+		if err := json.Unmarshal(line, &ev); err != nil {
+			return fmt.Errorf("%s:%d: invalid JSONL event: %w", path, lineNumber, err)
+		}
+		return nil
+	})
 }
 
 func expandSpanSelection(parentBySpan map[string]string, roots map[string]bool) map[string]bool {

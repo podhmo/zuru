@@ -816,6 +816,30 @@ func Default() { task.Log("stored") }
 	}
 }
 
+func TestShowRejectsCorruptRunRecordBeforeOutput(t *testing.T) {
+	for _, formatArgs := range [][]string{{}, {"--format", "text"}} {
+		t.Run(strings.Join(append([]string{"format"}, formatArgs...), "_"), func(t *testing.T) {
+			dir := t.TempDir()
+			recordDir := filepath.Join(dir, ".zuru", "runs")
+			if err := os.MkdirAll(recordDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			contents := "{\"type\":\"run.start\",\"data\":{}}\nnot-json\n"
+			if err := os.WriteFile(filepath.Join(recordDir, "broken.jsonl"), []byte(contents), 0644); err != nil {
+				t.Fatal(err)
+			}
+			args := append([]string{"show", "-f", filepath.Join(dir, "Taskfile.go"), "broken"}, formatArgs...)
+			code, output := runCLIOutput(t, args...)
+			if code != 1 {
+				t.Fatalf("show exit code = %d, want 1, output=%q", code, output)
+			}
+			if strings.Contains(output, "run.start") {
+				t.Fatalf("show emitted events before rejecting corrupt input: %q", output)
+			}
+		})
+	}
+}
+
 func TestShowFailedSelectsFailureSpans(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
