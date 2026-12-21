@@ -191,6 +191,9 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 	if showCode != 0 {
 		return nil, fmt.Errorf("show exit code = %d: stderr=%s stdout=%s", showCode, showStderr, showStdout)
 	}
+	if sc.wantCode != 0 && len(showStdout) == 0 {
+		return nil, fmt.Errorf("show --failed produced no output for failing scenario %s", sc.name)
+	}
 
 	quietStdout, quietStderr, quietCode, err := runCommand(dir, zuru, "--format=jsonl", "run", "-f", taskfile, "--quiet", sc.task)
 	if err != nil {
