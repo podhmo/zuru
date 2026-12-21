@@ -19,8 +19,8 @@ type TaskInfo struct {
 	Name         string         `json:"name"`
 	Params       []TaskParam    `json:"params" jsonschema:"nullable"`
 	ParamsSchema map[string]any `json:"params_schema"`
-	Doc          string         `json:"doc,omitempty"`
-	File         string         `json:"file,omitempty"`
+	Doc          string         `json:"doc"`
+	File         string         `json:"file"`
 }
 
 // TaskParamsSchema returns the JSON Schema accepted by the named params object

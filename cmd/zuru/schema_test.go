@@ -122,7 +122,6 @@ package main
 
 import "errors"
 
-// Default has no arguments.
 func Default() error { return nil }
 
 // Deploy has typed arguments.
@@ -144,8 +143,11 @@ func Deploy(env string, replicas int, dryRun bool) error { return errors.New("bo
 			deploy = info
 		}
 		if info.Data["name"] == "Default" {
-			if _, hasDoc := info.Data["doc"]; !hasDoc {
-				t.Fatalf("zero-arg task.info lacks doc key: %#v", info.Data)
+			if doc, hasDoc := info.Data["doc"]; !hasDoc || doc != "" {
+				t.Fatalf("zero-arg task.info doc mismatch: %#v", info.Data)
+			}
+			if file, hasFile := info.Data["file"]; !hasFile || file != "Taskfile.go" {
+				t.Fatalf("zero-arg task.info file mismatch: %#v", info.Data)
 			}
 		}
 	}
