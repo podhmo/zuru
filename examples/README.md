@@ -1,6 +1,6 @@
 # zuru examples
 
-Executable demos for learning zuru by observing its JSONL event stream. They are examples, not the canonical API reference. Use `zuru help` and `go doc github.com/podhmo/zuru/task` for the current contracts.
+Executable demos for learning zuru by observing its JSONL event stream. They are examples, not the canonical API reference. Use `zuru help --long` and `go doc github.com/podhmo/zuru/task` for the current contracts.
 
 ## Prerequisites
 

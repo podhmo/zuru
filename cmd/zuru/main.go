@@ -125,7 +125,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		}
 	}
 	if cmd == "help" {
-		writeHelp(stdout)
+		writeHelp(stdout, opts.longHelp)
 		return 0
 	}
 	emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
@@ -234,8 +234,8 @@ func resolveOutputFormat(args []string, getenv func(string) string) ([]string, z
 	return out, format, nil
 }
 
-func writeHelp(w io.Writer) {
-	text := helpText()
+func writeHelp(w io.Writer, long bool) {
+	text := helpText(long)
 	_, _ = io.WriteString(w, text)
 	if !strings.HasSuffix(text, "\n") {
 		_, _ = io.WriteString(w, "\n")
@@ -244,6 +244,7 @@ func writeHelp(w io.Writer) {
 
 type cliOptions struct {
 	files          []string
+	longHelp       bool
 	tasks          []runner.TaskSpec
 	positionals    []string
 	dryRun         bool
@@ -258,6 +259,11 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
+		case a == "--long":
+			if cmd != "help" {
+				return opts, fmt.Errorf("--long is only valid for help")
+			}
+			opts.longHelp = true
 		case a == "--quiet" || a == "-q":
 			if cmd != "run" {
 				return opts, fmt.Errorf("--quiet is only valid for run")
@@ -522,8 +528,8 @@ func minigoVersion() string {
 	return "unknown"
 }
 
-func helpText() string {
-	return `zuru is a JSONL-first task runner for Go Taskfiles.
+func helpText(long bool) string {
+	text := `zuru is a JSONL-first task runner for Go Taskfiles.
 
 Usage:
   zuru [--format jsonl|text] list [-f Taskfile.go ...]
@@ -535,7 +541,7 @@ Usage:
   zuru init [-f Taskfile.go]
   zuru version
   zuru --version
-  zuru help
+  zuru help [--long]
   zuru --help
   zuru -h
 
@@ -553,7 +559,14 @@ Task selection:
   repeated --task-json selects tasks in order; use ordered args or named params, never both
   named params keys are Go parameter names; use JSON for commas, whitespace, or empty strings
   []string parameters require --task-json; variadic ...string accepts trailing positional values
-  argument and task-selection mistakes are usage errors with exit status 2
+  argument and task-selection mistakes are usage errors with exit status 2`
+	if !long {
+		return text + `
+
+Detailed help:
+  use zuru help --long for execution model, tracing, composition, runtime, API, tooling, and version details`
+	}
+	return text + `
 
 Execution model:
   the working directory is the Taskfile directory, not necessarily the caller's shell directory

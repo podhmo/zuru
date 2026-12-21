@@ -67,10 +67,11 @@ A successful quiet run prints nothing and deletes its temporary diagnostic log. 
 
 ```sh
 zuru --help
+zuru help --long
 zuru --version
 ```
 
-`zuru help` and `zuru version` are also available. Help is always plain text. Version output follows the selected report format: a `version` JSONL event by default, or plain text with `--format text` / `ZURU_REPORT_FORMAT=text`.
+`zuru help` and `zuru version` are also available. Help is always plain text. The default help is a compact overview; `zuru help --long` adds the execution model, tracing, composition, runtime, API, tooling, and version details. Version output follows the selected report format: a `version` JSONL event by default, or plain text with `--format text` / `ZURU_REPORT_FORMAT=text`.
 
 ## Taskfile API
 
