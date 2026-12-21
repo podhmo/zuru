@@ -1,0 +1,63 @@
+name: Examples Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "examples/**"
+      - "scripts/examples-html.sh"
+      - "internal/tool/examplesite/**"
+      - ".github/workflows/examples-pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# GitHub Pages must already be enabled for this repository with the
+# "GitHub Actions" source. GitHub does not allow GITHUB_TOKEN to create
+# the initial Pages site.
+# Do not cancel an in-flight Pages deployment; queue the newer one instead.
+concurrency:
+  group: examples-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: build examples site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: generate examples HTML
+        run: sh scripts/examples-html.sh examples/_site
+
+      - name: check generated entrypoint
+        run: |
+          test -f examples/_site/index.html
+          test -f examples/_site/examples/index.html
+          test -f examples/_site/examples/style.css
+          test -f examples/_site/examples/01-taskfile-basics/index.html
+          test -f examples/_site/examples/08-output-formats/index.html
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: examples/_site
+
+  deploy:
+    name: deploy examples site
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
