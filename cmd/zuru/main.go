@@ -38,7 +38,12 @@ func main() {
 
 func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int) {
 	exitCode = 3
+	rawArgv := append([]string(nil), argv...)
+	argv, outputFormat, formatErr := resolveOutputFormat(argv, os.Getenv)
 	emitter := zuruevents.NewEmitter(stdout)
+	if formatErr == nil {
+		emitter.SetFormat(outputFormat)
+	}
 	started := time.Now()
 	var quietLog quietLogFile
 	var quietLogPath string
@@ -78,8 +83,13 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		}
 		return emitRunEndWithDiagnosticLog(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, quietLogPath, diagnosticLogIncomplete)
 	}
+	if formatErr != nil {
+		emitRunStart(emitter, "usage", rawArgv, nil, nil, false)
+		emitter.Emit("error", zuruevents.ErrorData("usage", "zuru", formatErr))
+		return finishRun("error", 2, 0, 0, 0)
+	}
 	if len(argv) == 0 {
-		return finishUsage(emitter, started, argv, "missing command; run 'zuru --help' for usage")
+		return finishUsage(emitter, started, rawArgv, "missing command; run 'zuru --help' for usage")
 	}
 	cmd := argv[0]
 	switch cmd {
@@ -91,7 +101,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	switch cmd {
 	case "list", "run", "doctor", "init", "version", "help":
 	default:
-		return finishUsage(emitter, started, argv, "unknown command "+cmd)
+		return finishUsage(emitter, started, rawArgv, "unknown command "+cmd)
 	}
 
 	opts, err := parseOptions(cmd, argv[1:])
@@ -100,7 +110,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		if cmd == "run" && hasQuietFlag(argv[1:]) {
 			quietSetupErr = setupQuietLog()
 		}
-		emitRunStart(emitter, cmd, argv, nil, nil, false)
+		emitRunStart(emitter, cmd, rawArgv, nil, nil, false)
 		emitter.Emit("error", zuruevents.ErrorData("usage", cmd, err))
 		if quietSetupErr != nil {
 			emitter.Emit("error", zuruevents.ErrorData("internal", "create quiet diagnostic log", quietSetupErr))
@@ -109,12 +119,16 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	}
 	if opts.quiet {
 		if err := setupQuietLog(); err != nil {
-			emitRunStart(emitter, cmd, argv, opts.files, opts.tasks, opts.dryRun)
+			emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
 			emitter.Emit("error", zuruevents.ErrorData("internal", "create quiet diagnostic log", err))
 			return finishRun("error", 3, 0, 0, 0)
 		}
 	}
-	emitRunStart(emitter, cmd, argv, opts.files, opts.tasks, opts.dryRun)
+	if cmd == "help" {
+		writeHelp(stdout)
+		return 0
+	}
+	emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
 
 	status := "ok"
 	code := 0
@@ -122,8 +136,6 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	taskInfoCount := 0
 	commandCount := 0
 	switch cmd {
-	case "help":
-		emitter.Emit("help", map[string]any{"command": firstArg(opts.positionals), "text": helpText()})
 	case "version":
 		data := map[string]any{"minigo": minigoVersion(), "go": runtime.Version()}
 		addZuruVersionFields(data)
@@ -182,6 +194,52 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		commandCount = r.CommandCount()
 	}
 	return finishRun(status, code, taskStartedCount, taskInfoCount, commandCount)
+}
+
+func resolveOutputFormat(args []string, getenv func(string) string) ([]string, zuruevents.Format, error) {
+	out := make([]string, 0, len(args))
+	value := ""
+	hasValue := false
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a != "--format" && !strings.HasPrefix(a, "--format=") {
+			out = append(out, a)
+			continue
+		}
+		v, err := optionValue(args, &i, a, "--format")
+		if err != nil {
+			return args, zuruevents.FormatJSONL, err
+		}
+		if hasValue {
+			return args, zuruevents.FormatJSONL, fmt.Errorf("--format cannot be repeated")
+		}
+		hasValue = true
+		value = v
+	}
+	if hasValue {
+		format, err := zuruevents.ParseFormat(value)
+		if err != nil {
+			return args, zuruevents.FormatJSONL, fmt.Errorf("invalid --format: %w", err)
+		}
+		return out, format, nil
+	}
+	envValue := getenv("ZURU_REPORT_FORMAT")
+	if envValue == "" {
+		return out, zuruevents.FormatJSONL, nil
+	}
+	format, err := zuruevents.ParseFormat(envValue)
+	if err != nil {
+		return args, zuruevents.FormatJSONL, fmt.Errorf("invalid ZURU_REPORT_FORMAT: %w", err)
+	}
+	return out, format, nil
+}
+
+func writeHelp(w io.Writer) {
+	text := helpText()
+	_, _ = io.WriteString(w, text)
+	if !strings.HasSuffix(text, "\n") {
+		_, _ = io.WriteString(w, "\n")
+	}
 }
 
 type cliOptions struct {
@@ -388,13 +446,6 @@ func finishUsage(e *zuruevents.Emitter, started time.Time, argv []string, messag
 	return emitRunEnd(e, started, "error", 2, 0, 0, 0)
 }
 
-func firstArg(args []string) string {
-	if len(args) == 0 {
-		return ""
-	}
-	return args[0]
-}
-
 type zuruProvenance struct {
 	version  string
 	revision string
@@ -475,8 +526,8 @@ func helpText() string {
 	return `zuru is a JSONL-first task runner for Go Taskfiles.
 
 Usage:
-  zuru list [-f Taskfile.go ...]
-  zuru run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [--quiet] [Task[:arg1,arg2] ...]
+  zuru [--format jsonl|text] list [-f Taskfile.go ...]
+  zuru [--format jsonl|text] run [-f Taskfile.go ...] [--dry-run] [--trace-effects] [--quiet] [Task[:arg1,arg2] ...]
   zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod"}}'
@@ -489,7 +540,13 @@ Usage:
   zuru -h
 
 Running zuru without a command is a usage error; use zuru --help for this text.
-All operational output is emitted as JSON Lines on stdout.
+Help output is always plain text.
+
+Output format:
+  the default format is jsonl: all operational output is emitted as JSON Lines on stdout
+  use --format text or ZURU_REPORT_FORMAT=text for human-oriented output
+  --format accepts only jsonl or text and may appear before or after the command
+  text output is a rendering convenience; machine consumers should use the default JSONL stream
 
 Task selection:
   positional Task:arg1,arg2 selects tasks in order; scalar args are parsed using the task parameter type

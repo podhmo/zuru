@@ -5,8 +5,8 @@ for humans using zuru through an agent.
 
 ## Consume stdout as JSONL
 
-Every operational line on stdout is one JSON object. Treat `run.end` as the
-terminal status:
+In the default format, every operational line on stdout is one JSON object.
+Help is the plain-text exception. Treat `run.end` as the terminal status:
 
 ```sh
 zuru run Build > events.jsonl
@@ -49,24 +49,32 @@ Useful event types:
 
 ## Reading output as a human
 
-zuru intentionally does not provide a human renderer in the main command. For
-ad-hoc shell use, pipe through JSON tooling:
+Use the built-in text renderer for interactive output:
+
+```sh
+zuru run --format text Build
+ZURU_REPORT_FORMAT=text zuru run Build
+```
+
+The renderer is a presentation convenience, not a machine contract. It omits
+envelope and span metadata. Agents should consume the default JSONL directly
+rather than scraping the rendered form. For detailed ad-hoc filtering, keep the
+default JSONL and use JSON tooling:
 
 ```sh
 zuru list | jq -r 'select(.type=="task.info") | [.data.name,.data.doc] | @tsv'
 zuru run Build | jq -r 'select(.type=="run.end")'
 ```
 
-Agents should consume the JSONL directly rather than scraping a rendered form.
-
-`zuru run --quiet` / `-q` is the opposite opt-in mode for side-effect-only
-execution: successful runs print nothing and delete their temporary diagnostic
-log, while failures print `error` and terminal `run.end` events. On failure,
-`run.end.data.diagnostic_log_path` points to the retained full JSONL event
-stream. Do not use quiet mode when consuming events in realtime; inspect the
-diagnostic log afterward when a quiet run fails. Treat that log as sensitive
-because command/script output is stored verbatim. If the log could not be
-written completely, zuru reports an internal error and `diagnostic_log_incomplete`.
+`zuru run --quiet` / `-q` is the opt-in mode for side-effect-only execution:
+successful runs print nothing and delete their temporary diagnostic log. In the
+default format, failures print `error` and terminal `run.end` events; text format
+renders the same failure summary as plain text. On failure, the diagnostic log
+path points to the retained full JSONL event stream. Do not use quiet mode when
+consuming events in realtime; inspect the diagnostic log afterward when a quiet
+run fails. Treat that log as sensitive because command/script output is stored
+verbatim. If the log could not be written completely, zuru reports an internal
+error and `diagnostic_log_incomplete`.
 
 ## stderr is not part of the JSONL contract
 

@@ -40,19 +40,31 @@ type Event struct {
 }
 
 type Emitter struct {
-	mu        sync.Mutex
-	w         io.Writer
-	runID     string
-	seq       atomic.Uint64
-	span      atomic.Uint64
-	closed    bool
-	filter    func(typ string, data any) bool
-	mirror    io.Writer
-	mirrorErr error
+	mu           sync.Mutex
+	w            io.Writer
+	runID        string
+	seq          atomic.Uint64
+	span         atomic.Uint64
+	closed       bool
+	filter       func(typ string, data any) bool
+	mirror       io.Writer
+	mirrorErr    error
+	format       Format
+	textRenderer *textRenderer
 }
 
 func NewEmitter(w io.Writer) *Emitter {
 	return &Emitter{w: w, runID: newRunID()}
+}
+
+// SetFormat selects the stdout representation. Mirrored diagnostic logs stay JSONL.
+func (e *Emitter) SetFormat(format Format) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.format = format
+	if format == FormatText && e.textRenderer == nil {
+		e.textRenderer = &textRenderer{}
+	}
 }
 
 // SetFilter installs an event filter. Returning false drops the event.
@@ -121,6 +133,15 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 		}
 	}
 	if e.filter != nil && !e.filter(typ, data) {
+		return
+	}
+	if e.format == FormatText {
+		if e.textRenderer == nil {
+			e.textRenderer = &textRenderer{}
+		}
+		if rendered := e.textRenderer.renderJSON(buf.Bytes()); len(rendered) != 0 {
+			_, _ = e.w.Write(rendered)
+		}
 		return
 	}
 	_, _ = e.w.Write(buf.Bytes())
