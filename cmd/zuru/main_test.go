@@ -1036,6 +1036,38 @@ func TestFailureDigestCollectorPropagatesStderrToAncestorTasks(t *testing.T) {
 	}
 }
 
+func TestFailureDigestCollectorDropsFinishedSuccessfulSpans(t *testing.T) {
+	collector := newFailureDigestCollector()
+	observe := func(typ, spanID, parentSpanID string, data map[string]any) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":           typ,
+			"span_id":        spanID,
+			"parent_span_id": parentSpanID,
+			"data":           data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+	observe("task.start", "task", "", nil)
+	observe("cmd.start", "cmd", "task", nil)
+	observe("cmd.stderr", "cmd", "task", map[string]any{"text": "success-output"})
+	observe("cmd.end", "cmd", "task", map[string]any{"status": "ok"})
+	observe("task.end", "task", "", map[string]any{"status": "ok"})
+
+	if len(collector.stderrBySpan) != 0 {
+		t.Fatalf("stderrBySpan retained finished spans: %#v", collector.stderrBySpan)
+	}
+	if len(collector.parentBySpan) != 0 {
+		t.Fatalf("parentBySpan retained finished spans: %#v", collector.parentBySpan)
+	}
+	if entries := collector.entries(); len(entries) != 0 {
+		t.Fatalf("successful spans produced failure digest entries: %#v", entries)
+	}
+}
+
 func TestRunEndIncludesFailureDigest(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

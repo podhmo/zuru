@@ -135,22 +135,23 @@ func (c *failureDigestCollector) observe(p []byte) {
 			c.addStderr(ev.SpanID, text)
 		}
 	case "task.end", "cmd.end":
-		if status, _ := ev.Data["status"].(string); status != "error" {
-			return
+		if status, _ := ev.Data["status"].(string); status == "error" {
+			entryType := "task"
+			if ev.Type == "cmd.end" {
+				entryType = "command"
+			}
+			entry := map[string]any{
+				"type":        entryType,
+				"span_id":     ev.SpanID,
+				"stderr_tail": copyStringLines(c.stderrBySpan[ev.SpanID]),
+			}
+			if ev.Task != "" {
+				entry["task"] = ev.Task
+			}
+			c.failures = append(c.failures, entry)
 		}
-		entryType := "task"
-		if ev.Type == "cmd.end" {
-			entryType = "command"
-		}
-		entry := map[string]any{
-			"type":        entryType,
-			"span_id":     ev.SpanID,
-			"stderr_tail": copyStringLines(c.stderrBySpan[ev.SpanID]),
-		}
-		if ev.Task != "" {
-			entry["task"] = ev.Task
-		}
-		c.failures = append(c.failures, entry)
+		delete(c.stderrBySpan, ev.SpanID)
+		delete(c.parentBySpan, ev.SpanID)
 	}
 }
 
