@@ -27,6 +27,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: zuru/go.mod
+          cache-dependency-path: zuru/go.sum
+
+      - name: record minigo revision
+        id: minigo
+        working-directory: minigo
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: point zuru at minigo main
         working-directory: zuru
@@ -37,3 +43,16 @@ jobs:
       - name: run zuru tests
         working-directory: zuru
         run: go test ./...
+
+      - name: print local reproduction steps
+        if: failure()
+        run: |
+          cat <<EOF
+          minigo revision: ${{ steps.minigo.outputs.sha }}
+
+          Reproduce locally:
+            git clone https://github.com/podhmo/zuru.git
+            git clone https://github.com/podhmo/minigo.git
+            (cd minigo && git checkout ${{ steps.minigo.outputs.sha }})
+            (cd zuru && go mod edit -replace github.com/podhmo/minigo=../minigo && go mod tidy && go test ./...)
+          EOF
