@@ -8,7 +8,7 @@
 - **promoted**: the result became product behavior or contract tests. Remove the experiment module in the same change that retires it; keep the evidence as a sketch report linked below.
 - **archived**: the investigation is closed without product adoption. Remove the experiment module; keep the evidence as a sketch report linked below.
 
-Terminal experiments are intentionally not kept as dead code. Their removal is part of the repository history, so an old module can be recovered from git when exact reproduction is needed.
+Terminal experiments are intentionally not kept as dead code. Their removal is part of the repository history, so an old module can be recovered from git when exact reproduction is needed. When retiring an experiment, add a module snapshot permalink at a commit before removal to its table entry.
 
 ## Active experiments
 
@@ -25,7 +25,7 @@ Terminal experiments are intentionally not kept as dead code. Their removal is p
 
 | experiment | state | evidence |
 | --- | --- | --- |
-| `command-fake-trace` | promoted | [command fake/spy/trace](../docs/sketch/ja/2026-12-19-command-fake-trace.md) |
+| `command-fake-trace` | promoted | [command fake/spy/trace](../docs/sketch/ja/2026-12-19-command-fake-trace.md), [module snapshot](https://github.com/podhmo/zuru/tree/cd38d3ef503830782b872c04e2dce71c236bbdfa/experiments/command-fake-trace) |
 | `command-replay-stdin` | promoted | [command replay stdin streaming semantics](../docs/sketch/ja/2026-12-20-command-replay-stdin-streaming.md) |
 | `engine-session-lifecycle` | promoted | [engine/session lifecycle](../docs/sketch/ja/2026-12-19-engine-session-lifecycle.md) |
 | `file-effect-coverage` | promoted | [file effect coverage policy](../docs/sketch/ja/2026-12-19-file-effect-coverage.md) |
