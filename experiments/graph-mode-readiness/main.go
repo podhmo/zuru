@@ -36,8 +36,9 @@ type taskScan struct {
 }
 
 type result struct {
-	Summary summary    `json:"summary"`
-	Tasks   []taskScan `json:"tasks"`
+	Summary           summary            `json:"summary"`
+	Tasks             []taskScan         `json:"tasks"`
+	UnwindComparisons []unwindCaseResult `json:"unwind_comparisons"`
 }
 
 func main() {
@@ -94,6 +95,11 @@ func run() error {
 			}
 		}
 	}
+	unwind, err := measureUnwindPrototype()
+	if err != nil {
+		return err
+	}
+	out.UnwindComparisons = unwind
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(out)

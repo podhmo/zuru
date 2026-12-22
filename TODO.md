@@ -33,7 +33,7 @@
   - [x] **E4: in-process delegation の前提を検証する** — minigo で task 単位の virtual cwd が実現できるか、non-main package の Taskfile を直接実行できるかを確認する。
   - [x] **E4 に parallel sibling cwd isolation test を追加する** — 異なる directory の並列 sibling が同名 relative path を読み書きしても混線せず、親の cwd も変わらないことを upstream API 評価の基準にする。証拠: [PR #85 review](https://github.com/podhmo/zuru/pull/85)。
   - [x] **E5: graph 作成モードの成立度を測る** — `examples/` の Taskfile で「依存は先頭で宣言」規約がどれだけ自然に満たされるか、graph 作成モードで見落とす依存を確認する。
-  - [ ] **E5 に unwind prototype comparison を追加する** — 最初の `Deps` で unwind する試作が実行時依存と `task.F` の actual args のどれを落とすかを同じ入力で比較し、複数宣言を診断するか partial graph と明示するかを決める。証拠: [PR #87 review](https://github.com/podhmo/zuru/pull/87)。
+  - [x] **E5 に unwind prototype comparison を追加する** — 最初の `Deps` で unwind する試作が実行時依存と `task.F` の actual args のどれを落とすかを同じ入力で比較し、複数宣言を診断するか partial graph と明示するかを決める。証拠: [PR #87 review](https://github.com/podhmo/zuru/pull/87)。
 - [-] **repository maintenance を roadmap scale に合わせる** — 機能追加前に test、experiment、upstream compatibility、design document の管理コストを下げる。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [x] **`cmd/zuru/main_test.go` を分割する** — 約3300行の test を領域ごとの contract test に分け、event schema validation と組み合わせる。
   - [x] **`experiments/` に lifecycle を設ける** — active / promoted / archived を決め、archived になったものは sketch へのリンクだけ残して削除する。
