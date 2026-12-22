@@ -169,6 +169,7 @@ func scanTask(fn *ast.FuncDecl, aliases map[string]bool) taskScan {
 		scan.DependencyDeclarations += calls
 		if nested {
 			scan.ControlFlowDeclarations += calls
+			seenNonDependency = true
 			continue
 		}
 		if seenNonDependency {

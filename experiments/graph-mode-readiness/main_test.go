@@ -33,6 +33,11 @@ func TestScanTaskClassification(t *testing.T) {
 			src:  `package x; func Task() error { if enabled { task.Deps(Build) }; return nil }`,
 			want: taskScan{DependencyDeclarations: 1, ControlFlowDeclarations: 1},
 		},
+		{
+			name: "control flow then direct",
+			src:  `package x; func Task() error { if enabled { task.Deps(Build) }; task.Deps(Test); return nil }`,
+			want: taskScan{DependencyDeclarations: 2, ControlFlowDeclarations: 1, LateDeclarations: 1},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
