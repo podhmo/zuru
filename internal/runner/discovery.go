@@ -135,10 +135,16 @@ func taskShape(ft *ast.FuncType) ([]TaskParam, bool) {
 }
 
 func uniqueTaskParamNames(params []TaskParam) {
+	blankCount := 0
+	for _, param := range params {
+		if param.Name == "_" {
+			blankCount++
+		}
+	}
 	explicitFirst := map[string]int{}
 	used := map[string]bool{}
 	for i, param := range params {
-		if !isExplicitTaskParamName(param.Name) {
+		if !isExplicitTaskParamName(param.Name, blankCount) {
 			continue
 		}
 		if _, ok := explicitFirst[param.Name]; !ok {
@@ -148,7 +154,7 @@ func uniqueTaskParamNames(params []TaskParam) {
 	}
 	for i := range params {
 		name := params[i].Name
-		if isExplicitTaskParamName(name) && explicitFirst[name] == i {
+		if isExplicitTaskParamName(name, blankCount) && explicitFirst[name] == i {
 			continue
 		}
 		base := fmt.Sprintf("arg%d", i+1)
@@ -161,8 +167,11 @@ func uniqueTaskParamNames(params []TaskParam) {
 	}
 }
 
-func isExplicitTaskParamName(name string) bool {
-	return name != "" && name != "_"
+func isExplicitTaskParamName(name string, blankCount int) bool {
+	if name == "" {
+		return false
+	}
+	return name != "_" || blankCount == 1
 }
 
 func taskParamType(expr ast.Expr) (typ string, variadic bool, ok bool) {

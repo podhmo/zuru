@@ -129,6 +129,9 @@ func Deploy(env string, replicas int, dryRun bool) error { return errors.New("bo
 
 // Build has blank typed arguments.
 func Build(_ string, _ int) {}
+
+// Probe has one blank typed argument.
+func Probe(_ string) {}
 `,
 	})
 	file := filepath.Join(dir, "Taskfile.go")
@@ -137,7 +140,7 @@ func Build(_ string, _ int) {}
 		t.Fatalf("list exit code = %d: %#v", code, events)
 	}
 	infos := eventsOfType(events, "task.info")
-	if len(infos) != 3 {
+	if len(infos) != 4 {
 		t.Fatalf("task.info count = %d", len(infos))
 	}
 	var deploy, build testEvent
@@ -199,6 +202,11 @@ func Build(_ string, _ int) {}
 	code, events = runCLIValidatingSchema(t, "run", "-f", file, "--task-json", `{"name":"Build","params":{"arg1":"x","arg2":2}}`)
 	if code != 0 {
 		t.Fatalf("generated named blank-parameter input exit code = %d: %#v", code, events)
+	}
+
+	code, events = runCLIValidatingSchema(t, "run", "-f", file, "--task-json", `{"name":"Probe","params":{"_":"x"}}`)
+	if code != 0 {
+		t.Fatalf("single blank parameter input exit code = %d: %#v", code, events)
 	}
 
 	code, events = runCLIValidatingSchema(t, "run", "-f", file, "Deploy:prod,2,true")

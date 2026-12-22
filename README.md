@@ -55,7 +55,7 @@ Machine consumers can retrieve the canonical event JSON Schema from the running 
 zuru help events > zuru-events.schema.json
 ```
 
-`zuru list` also emits additive `task.info.data.params_schema` metadata for named `--task-json` parameters. Unnamed, blank `_`, or duplicate implementation parameter names are normalized to unique `argN`-style machine names shared by the runner and schema.
+`zuru list` also emits additive `task.info.data.params_schema` metadata for named `--task-json` parameters. Unnamed parameters and duplicate blank `_` or implementation parameter names are normalized to unique `argN`-style machine names shared by the runner and schema; a single `_` remains usable as `_`.
 
 ## Run records
 

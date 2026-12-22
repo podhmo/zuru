@@ -15,8 +15,9 @@ zuru help events > zuru-events.schema.json
 
 `zuru list` emits `task.info.data.params` for positional ordering and variadic
 metadata, plus additive `params_schema` for the named `--task-json` `params`
-object. Unnamed, blank `_`, or duplicate implementation parameter names use
-unique `argN`-style machine names in both places. Treat `run.end` as the terminal status:
+object. Unnamed parameters and duplicate blank `_` or implementation parameter
+names use unique `argN`-style machine names in both places; a single `_` remains
+usable as `_`. Treat `run.end` as the terminal status:
 
 ```sh
 zuru run Build > events.jsonl
