@@ -451,7 +451,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		addZuruVersionFields(data)
 		emitter.Emit("version", data)
 	case "doctor":
-		code = runDoctor(ctx, emitter, opts.files[0])
+		code = runDoctor(ctx, emitter, opts.files)
 		if code != 0 {
 			status = "error"
 		}

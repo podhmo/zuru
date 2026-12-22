@@ -71,6 +71,139 @@ func Default() error { return nil }
 	if got := byName["named_file_smoke"].Data["message"]; got != "go test named-file smoke check skipped" {
 		t.Fatalf("named_file_smoke message mismatch: %#v", checks)
 	}
+	if byName["runtime_source_inputs"].Data["status"] != "ok" {
+		t.Fatalf("runtime_source_inputs should be ok for host-bound-only imports: %#v", checks)
+	}
+	hint := byName["runtime_source_inputs"].Data["hint"].(string)
+	if !strings.Contains(hint, "commands run by the task may still require Go") {
+		t.Fatalf("host-bound runtime hint overclaims Go-less execution: %#v", byName["runtime_source_inputs"].Data)
+	}
+}
+
+func TestDoctorTreatsInternalHostBindingsAsRuntimeHostBound(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+	"internal/godebug"
+
+	"github.com/podhmo/zuru/task"
+)
+
+// Default uses an internal host-bound package.
+func Default() error {
+	task.Log("setting", godebug.New("x").Name())
+	return nil
+}
+`,
+	})
+	t.Setenv("PATH", t.TempDir())
+
+	code, events := runCLI(t, "doctor", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("doctor exit code = %d: %#v", code, events)
+	}
+	for _, ev := range eventsOfType(events, "doctor.check") {
+		if ev.Data["check"] == "runtime_source_inputs" && ev.Data["status"] != "ok" {
+			t.Fatalf("runtime_source_inputs mismatch: %#v", ev.Data)
+		}
+	}
+}
+
+func TestDoctorScansRuntimeImportsAcrossFileSet(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default runs helper work.
+func Default() error {
+	task.Log("root")
+	return Helper()
+}
+`,
+		"Helper.go": `//go:build task
+
+package main
+
+import "io/fs"
+
+// Helper uses a source-only stdlib package.
+func Helper() error {
+	_ = fs.ValidPath("x")
+	return nil
+}
+`,
+	})
+	t.Setenv("PATH", t.TempDir())
+
+	code, events := runCLI(t, "doctor", "-f", filepath.Join(dir, "Taskfile.go"), "-f", filepath.Join(dir, "Helper.go"))
+	if code != 0 {
+		t.Fatalf("doctor exit code = %d: %#v", code, events)
+	}
+	checks := eventsOfType(events, "doctor.check")
+	byName := map[string]testEvent{}
+	for _, ev := range checks {
+		byName[ev.Data["check"].(string)] = ev
+	}
+	runtimeInputs := byName["runtime_source_inputs"].Data
+	if runtimeInputs["status"] != "warn" || !strings.Contains(runtimeInputs["message"].(string), "io/fs") {
+		t.Fatalf("runtime_source_inputs should include helper file imports: %#v", runtimeInputs)
+	}
+}
+
+func TestDoctorExplainsRuntimeSourceInputsWithoutGo(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+	"io/fs"
+
+	"example.com/worker"
+	"github.com/podhmo/zuru/task"
+)
+
+// Default uses source inputs.
+func Default() error {
+	task.Log(fs.ValidPath("x"))
+	return worker.Build()
+}
+`,
+	})
+	path := filepath.Join(dir, "Taskfile.go")
+	t.Setenv("PATH", t.TempDir())
+
+	code, events := runCLI(t, "doctor", "-f", path)
+	if code != 0 {
+		t.Fatalf("doctor exit code = %d: %#v", code, events)
+	}
+	checks := eventsOfType(events, "doctor.check")
+	byName := map[string]testEvent{}
+	for _, ev := range checks {
+		byName[ev.Data["check"].(string)] = ev
+	}
+	runtimeInputs := byName["runtime_source_inputs"].Data
+	if runtimeInputs["status"] != "warn" {
+		t.Fatalf("runtime_source_inputs status mismatch: %#v", checks)
+	}
+	message := runtimeInputs["message"].(string)
+	for _, want := range []string{"io/fs", "example.com/worker"} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("runtime_source_inputs message lacks %q: %#v", want, runtimeInputs)
+		}
+	}
+	hint := runtimeInputs["hint"].(string)
+	for _, want := range []string{"readable GOROOT", "does not download modules"} {
+		if !strings.Contains(hint, want) {
+			t.Fatalf("runtime_source_inputs hint lacks %q: %#v", want, runtimeInputs)
+		}
+	}
 }
 
 func TestDoctorReportsToolingGuidance(t *testing.T) {
