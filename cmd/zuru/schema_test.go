@@ -1,50 +1,13 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	zuruevents "github.com/podhmo/zuru/internal/events"
 	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
-
-func validateEventsAgainstSchema(t *testing.T, output []byte) {
-	t.Helper()
-	compiler := jsonschema.NewCompiler()
-	compiler.AssertFormat()
-	id := zuruevents.SchemaDocument()["$id"].(string)
-	if err := compiler.AddResource(id, zuruevents.SchemaDocument()); err != nil {
-		t.Fatal(err)
-	}
-	schema, err := compiler.Compile(id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for line := range bytes.SplitSeq(bytes.TrimSpace(output), []byte("\n")) {
-		if len(line) == 0 {
-			continue
-		}
-		value, err := jsonschema.UnmarshalJSON(bytes.NewReader(line))
-		if err != nil {
-			t.Fatalf("decode event: %v: %s", err, line)
-		}
-		if err := schema.Validate(value); err != nil {
-			t.Fatalf("event does not match schema: %v\nevent: %s", err, line)
-		}
-	}
-}
-
-func runCLIValidatingSchema(t *testing.T, args ...string) (int, []testEvent) {
-	t.Helper()
-	var buf bytes.Buffer
-	code := runMain(context.Background(), args, &buf)
-	validateEventsAgainstSchema(t, buf.Bytes())
-	return code, decodeEvents(t, buf.Bytes())
-}
 
 func TestEventSchemaValidatesSuccessfulRunEvents(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
@@ -73,7 +36,7 @@ func Deploy(env string, replicas int, dryRun bool, tags []string, names ...strin
 }
 `,
 	})
-	code, events := runCLIValidatingSchema(t, "run", "--trace-effects", "-f", filepath.Join(dir, "Taskfile.go"), "--task-json", `{"name":"Deploy","params":{"env":"prod","replicas":2,"dryRun":true,"tags":["a"],"names":["x"]}}`)
+	code, events := runCLI(t, "run", "--trace-effects", "-f", filepath.Join(dir, "Taskfile.go"), "--task-json", `{"name":"Deploy","params":{"env":"prod","replicas":2,"dryRun":true,"tags":["a"],"names":["x"]}}`)
 	if code != 0 {
 		t.Fatalf("exit code = %d: %#v", code, events)
 	}
@@ -105,7 +68,7 @@ func Default() error {
 }
 `,
 	})
-	code, events := runCLIValidatingSchema(t, "run", "--dry-run", "-f", filepath.Join(dir, "Taskfile.go"))
+	code, events := runCLI(t, "run", "--dry-run", "-f", filepath.Join(dir, "Taskfile.go"))
 	if code != 0 {
 		t.Fatalf("dry-run exit code = %d: %#v", code, events)
 	}
@@ -135,7 +98,7 @@ func Probe(_ string) {}
 `,
 	})
 	file := filepath.Join(dir, "Taskfile.go")
-	code, events := runCLIValidatingSchema(t, "list", "-f", file)
+	code, events := runCLI(t, "list", "-f", file)
 	if code != 0 {
 		t.Fatalf("list exit code = %d: %#v", code, events)
 	}
@@ -199,17 +162,17 @@ func Probe(_ string) {}
 		t.Fatalf("Build params_schema rejects generated named input: %v", err)
 	}
 
-	code, events = runCLIValidatingSchema(t, "run", "-f", file, "--task-json", `{"name":"Build","params":{"arg1":"x","arg2":2}}`)
+	code, events = runCLI(t, "run", "-f", file, "--task-json", `{"name":"Build","params":{"arg1":"x","arg2":2}}`)
 	if code != 0 {
 		t.Fatalf("generated named blank-parameter input exit code = %d: %#v", code, events)
 	}
 
-	code, events = runCLIValidatingSchema(t, "run", "-f", file, "--task-json", `{"name":"Probe","params":{"_":"x"}}`)
+	code, events = runCLI(t, "run", "-f", file, "--task-json", `{"name":"Probe","params":{"_":"x"}}`)
 	if code != 0 {
 		t.Fatalf("single blank parameter input exit code = %d: %#v", code, events)
 	}
 
-	code, events = runCLIValidatingSchema(t, "run", "-f", file, "Deploy:prod,2,true")
+	code, events = runCLI(t, "run", "-f", file, "Deploy:prod,2,true")
 	if code != 1 {
 		t.Fatalf("failing run exit code = %d: %#v", code, events)
 	}
@@ -228,7 +191,7 @@ func TestEventSchemaValidatesUtilityCommandEvents(t *testing.T) {
 		{"init", "-f", file},
 		{"doctor", "-f", file},
 	} {
-		code, _ := runCLIValidatingSchema(t, args...)
+		code, _ := runCLI(t, args...)
 		if code != 0 {
 			t.Fatalf("%s exit code = %d", strings.Join(args, " "), code)
 		}
@@ -237,7 +200,7 @@ func TestEventSchemaValidatesUtilityCommandEvents(t *testing.T) {
 
 func TestEventSchemaValidatesUsageErrorEvents(t *testing.T) {
 	for _, args := range [][]string{{}, {"no-such-command"}} {
-		code, events := runCLIValidatingSchema(t, args...)
+		code, events := runCLI(t, args...)
 		if code != 2 {
 			t.Fatalf("%v exit code = %d, want 2", args, code)
 		}
