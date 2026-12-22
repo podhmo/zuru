@@ -20,9 +20,12 @@ type measurement struct {
 }
 
 type event struct {
-	Type string         `json:"type"`
-	Data map[string]any `json:"data"`
-	Raw  []byte         `json:"-"`
+	Type         string         `json:"type"`
+	SpanID       string         `json:"span_id"`
+	ParentSpanID string         `json:"parent_span_id"`
+	Task         string         `json:"task"`
+	Data         map[string]any `json:"data"`
+	Raw          []byte         `json:"-"`
 }
 
 type scenario struct {
@@ -254,6 +257,25 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 	if err != nil {
 		return nil, err
 	}
+	recordEvents, err := decodeEvents(record)
+	if err != nil {
+		return nil, err
+	}
+	leafSelection := failureLeafAncestorSelection(recordEvents)
+	if sc.wantCode != 0 {
+		if len(leafSelection) == 0 {
+			return nil, fmt.Errorf("%s failure leaf selection is empty", sc.name)
+		}
+		if sc.name == "noisy-dependency-failure" {
+			text := string(leafSelection)
+			if !strings.Contains(text, "failure detail") {
+				return nil, fmt.Errorf("%s failure leaf selection lacks failure detail", sc.name)
+			}
+			if strings.Contains(text, "noise line") {
+				return nil, fmt.Errorf("%s failure leaf selection contains successful sibling noise", sc.name)
+			}
+		}
+	}
 
 	showStdout, showStderr, showCode, err := runCommand(dir, zuru, "--format=jsonl", "show", "-f", taskfile, "last", "--failed")
 	if err != nil {
@@ -279,8 +301,84 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 		measure(sc.name, "terminal-run-end-summary", summary.Bytes(), encoding),
 		measure(sc.name, "failure-digest", digestSummary, encoding),
 		measure(sc.name, "show-failed", showStdout, encoding),
+		measure(sc.name, "failure-leaf-ancestor-selection", leafSelection, encoding),
 		measure(sc.name, "quiet-failure-output", quietStdout, encoding),
 	}, nil
+}
+
+func failureLeafAncestorSelection(events []event) []byte {
+	parentBySpan := map[string]string{}
+	failedSpans := map[string]bool{}
+	for _, ev := range events {
+		if ev.SpanID != "" && ev.ParentSpanID != "" {
+			parentBySpan[ev.SpanID] = ev.ParentSpanID
+		}
+		if (ev.Type == "task.end" || ev.Type == "cmd.end") && ev.Data["status"] == "error" && ev.SpanID != "" {
+			failedSpans[ev.SpanID] = true
+		}
+	}
+	if len(failedSpans) == 0 {
+		return nil
+	}
+
+	hasFailedDescendant := func(root string) bool {
+		for candidate := range failedSpans {
+			if candidate == root {
+				continue
+			}
+			for parent := parentBySpan[candidate]; parent != ""; parent = parentBySpan[parent] {
+				if parent == root {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	failedLeaves := map[string]bool{}
+	for span := range failedSpans {
+		if !hasFailedDescendant(span) {
+			failedLeaves[span] = true
+		}
+	}
+
+	children := map[string][]string{}
+	for span, parent := range parentBySpan {
+		children[parent] = append(children[parent], span)
+	}
+	leafSubtrees := map[string]bool{}
+	stack := make([]string, 0, len(failedLeaves))
+	for span := range failedLeaves {
+		stack = append(stack, span)
+	}
+	for len(stack) != 0 {
+		span := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if leafSubtrees[span] {
+			continue
+		}
+		leafSubtrees[span] = true
+		stack = append(stack, children[span]...)
+	}
+
+	ancestorIdentitySpans := map[string]bool{}
+	for leaf := range failedLeaves {
+		for parent := parentBySpan[leaf]; parent != ""; parent = parentBySpan[parent] {
+			ancestorIdentitySpans[parent] = true
+		}
+	}
+
+	var out bytes.Buffer
+	for _, ev := range events {
+		include := leafSubtrees[ev.SpanID] || leafSubtrees[ev.ParentSpanID]
+		if !include && ancestorIdentitySpans[ev.SpanID] && (ev.Type == "task.start" || ev.Type == "task.end") {
+			include = true
+		}
+		if include {
+			out.Write(ev.Raw)
+			out.WriteByte('\n')
+		}
+	}
+	return out.Bytes()
 }
 
 func measure(caseName, surface string, data []byte, encoding *tiktoken.Tiktoken) measurement {

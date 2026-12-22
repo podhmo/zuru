@@ -29,7 +29,7 @@
   - [x] **E2: embedded stdlib を見積もる** — 実際に使われる source-only stdlib package の集合と埋め込み時のバイナリサイズを測る。
   - [x] **E3: run 出力量を計測する** — 代表的な run について全量 JSONL、要約、`show --failed` のバイト数とトークン数を比較する。
   - [x] **E3 に failure digest size boundary を追加する** — 大きな stderr、大量の失敗、長い行で digest の byte cap と truncation marker を測り、上限を決める。証拠: [PR #77 review](https://github.com/podhmo/zuru/pull/77)。
-  - [ ] **E3 で failure-context selection を比較する** — 現行の失敗 span subtree と、失敗 leaf + ancestor identity-only selection を同じ fixture で測り、cause stderr を保ちながら成功 sibling output を除外できるかを確認する。証拠: [PR #78 review](https://github.com/podhmo/zuru/pull/78)。
+  - [x] **E3 で failure-context selection を比較する** — 現行の失敗 span subtree と、失敗 leaf + ancestor identity-only selection を同じ fixture で測り、cause stderr を保ちながら成功 sibling output を除外できるかを確認する。証拠: [PR #78 review](https://github.com/podhmo/zuru/pull/78)。
   - [x] **E4: in-process delegation の前提を検証する** — minigo で task 単位の virtual cwd が実現できるか、non-main package の Taskfile を直接実行できるかを確認する。
   - [ ] **E4 に parallel sibling cwd isolation test を追加する** — 異なる directory の並列 sibling が同名 relative path を読み書きしても混線せず、親の cwd も変わらないことを upstream API 評価の基準にする。証拠: [PR #85 review](https://github.com/podhmo/zuru/pull/85)。
   - [x] **E5: graph 作成モードの成立度を測る** — `examples/` の Taskfile で「依存は先頭で宣言」規約がどれだけ自然に満たされるか、graph 作成モードで見落とす依存を確認する。
