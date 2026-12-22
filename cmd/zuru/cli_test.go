@@ -80,6 +80,50 @@ func Default() error { return nil }
 	}
 }
 
+func TestDoctorScansRuntimeImportsAcrossFileSet(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default runs helper work.
+func Default() error {
+	task.Log("root")
+	return Helper()
+}
+`,
+		"Helper.go": `//go:build task
+
+package main
+
+import "io/fs"
+
+// Helper uses a source-only stdlib package.
+func Helper() error {
+	_ = fs.ValidPath("x")
+	return nil
+}
+`,
+	})
+	t.Setenv("PATH", t.TempDir())
+
+	code, events := runCLI(t, "doctor", "-f", filepath.Join(dir, "Taskfile.go"), "-f", filepath.Join(dir, "Helper.go"))
+	if code != 0 {
+		t.Fatalf("doctor exit code = %d: %#v", code, events)
+	}
+	checks := eventsOfType(events, "doctor.check")
+	byName := map[string]testEvent{}
+	for _, ev := range checks {
+		byName[ev.Data["check"].(string)] = ev
+	}
+	runtimeInputs := byName["runtime_source_inputs"].Data
+	if runtimeInputs["status"] != "warn" || !strings.Contains(runtimeInputs["message"].(string), "io/fs") {
+		t.Fatalf("runtime_source_inputs should include helper file imports: %#v", runtimeInputs)
+	}
+}
+
 func TestDoctorExplainsRuntimeSourceInputsWithoutGo(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task

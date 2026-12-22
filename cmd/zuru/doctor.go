@@ -43,27 +43,29 @@ var hostBoundRuntimePackages = map[string]bool{
 	"github.com/podhmo/minigo/resolve": true,
 }
 
-func scanRuntimeImports(file string) (runtimeImportScan, error) {
-	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-	if err != nil {
-		return runtimeImportScan{}, err
-	}
+func scanRuntimeImports(files []string) (runtimeImportScan, error) {
 	scan := runtimeImportScan{}
 	seen := map[string]bool{}
-	for _, imp := range parsed.Imports {
-		path, err := strconv.Unquote(imp.Path.Value)
-		if err != nil || seen[path] {
-			continue
+	for _, file := range files {
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+		if err != nil {
+			return runtimeImportScan{}, err
 		}
-		seen[path] = true
-		if hostBoundRuntimePackages[path] || path == "task" || path == "github.com/podhmo/zuru/task" {
-			scan.hostBound = append(scan.hostBound, path)
-			continue
-		}
-		if isStdlibImportPath(path) {
-			scan.sourceOnlyStdlib = append(scan.sourceOnlyStdlib, path)
-		} else {
-			scan.sourceOrExternal = append(scan.sourceOrExternal, path)
+		for _, imp := range parsed.Imports {
+			path, err := strconv.Unquote(imp.Path.Value)
+			if err != nil || seen[path] {
+				continue
+			}
+			seen[path] = true
+			if hostBoundRuntimePackages[path] || path == "task" || path == "github.com/podhmo/zuru/task" {
+				scan.hostBound = append(scan.hostBound, path)
+				continue
+			}
+			if isStdlibImportPath(path) {
+				scan.sourceOnlyStdlib = append(scan.sourceOnlyStdlib, path)
+			} else {
+				scan.sourceOrExternal = append(scan.sourceOrExternal, path)
+			}
 		}
 	}
 	sort.Strings(scan.hostBound)
@@ -77,13 +79,17 @@ func isStdlibImportPath(path string) bool {
 	return !strings.Contains(first, ".")
 }
 
-func runDoctor(ctx context.Context, emitter *zuruevents.Emitter, file string) int {
-	abs, err := filepath.Abs(file)
-	if err != nil {
-		emitter.Emit("error", zuruevents.ErrorData("usage", file, err))
-		return 2
+func runDoctor(ctx context.Context, emitter *zuruevents.Emitter, files []string) int {
+	absFiles := make([]string, 0, len(files))
+	for _, file := range files {
+		abs, err := filepath.Abs(file)
+		if err != nil {
+			emitter.Emit("error", zuruevents.ErrorData("usage", file, err))
+			return 2
+		}
+		absFiles = append(absFiles, abs)
 	}
-	checks := doctorInspect(ctx, abs)
+	checks := doctorInspect(ctx, absFiles)
 	failed := false
 	for _, check := range checks {
 		if check.Status == "error" {
@@ -102,8 +108,9 @@ func runDoctor(ctx context.Context, emitter *zuruevents.Emitter, file string) in
 	return 0
 }
 
-func doctorInspect(ctx context.Context, file string) []doctorCheck {
+func doctorInspect(ctx context.Context, files []string) []doctorCheck {
 	checks := []doctorCheck{}
+	file := files[0]
 	src, err := os.ReadFile(file)
 	if err != nil {
 		return append(checks, doctorCheck{Name: "taskfile", Status: "error", Message: err.Error(), Hint: "run zuru init to create a starter Taskfile.go"})
@@ -127,7 +134,7 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 		checks = append(checks, doctorCheck{Name: "go_toolchain", Status: "ok", Message: "go command found at " + goPath})
 	}
 
-	if scan, err := scanRuntimeImports(file); err != nil {
+	if scan, err := scanRuntimeImports(files); err != nil {
 		checks = append(checks, doctorCheck{Name: "runtime_source_inputs", Status: "warn", Message: "cannot scan Taskfile imports", Hint: err.Error()})
 	} else if len(scan.sourceOnlyStdlib) == 0 && len(scan.sourceOrExternal) == 0 {
 		checks = append(checks, doctorCheck{Name: "runtime_source_inputs", Status: "ok", Message: "declared imports are host-bound", Hint: "these imports do not need Go source artifacts; commands run by the task may still require Go or other executables"})
