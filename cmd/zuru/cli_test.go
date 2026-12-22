@@ -316,6 +316,18 @@ func TestConventionalHelpAndVersionFlags(t *testing.T) {
 	}
 }
 
+func TestRunHelpAliasPrintsPlainHelp(t *testing.T) {
+	for _, arg := range []string{"--help", "-h"} {
+		code, output := runCLIOutput(t, "run", arg)
+		if code != 0 {
+			t.Fatalf("run %s exit code = %d", arg, code)
+		}
+		if !strings.Contains(output, "Usage:") || strings.HasPrefix(output, "{") {
+			t.Fatalf("run %s should print plain help, got %q", arg, output)
+		}
+	}
+}
+
 func TestNoArgsUsageErrorPointsToHelp(t *testing.T) {
 	code, events := runCLI(t)
 	if code != 2 {

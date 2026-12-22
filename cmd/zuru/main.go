@@ -377,6 +377,10 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	default:
 		return finishUsage("unknown command " + cmd)
 	}
+	if len(argv) == 2 && (argv[1] == "--help" || argv[1] == "-h") {
+		writeHelp(stdout, false)
+		return 0
+	}
 
 	opts, err := parseOptions(cmd, argv[1:])
 	if err != nil {
