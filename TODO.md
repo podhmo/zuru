@@ -2,6 +2,7 @@
 
 ## To Be Implemented
 
+- [ ] **examples と zuru-agent-guide を最小差分で更新する** — [drift baseline](docs/sketch/ja/2026-12-22-examples-agent-guide-drift.md) を ponytail 観点でレビューし、run record side effect、canonical help、Go toolchain prerequisite、failure inspection/retry scope、secret/retention の食い違いだけを `examples/` と `skills/zuru-agent-guide/` に反映する。全面改訂や canonical surface の重複転記はしない。元 issue: [#111](https://github.com/podhmo/zuru/issues/111)。
 - [ ] **`d-subprocess-stderr` case の hidden oracle ambiguity を直して再測定する** — prompt は `generated.txt` を生成することだけを要求するが、oracle は内容完全一致 `generated` を要求する。`generated ready` log は初期 Taskfile にある既存挙動だが、exact content は prompt から導けない。prompt に exact content/log 保持を明示するか、oracle を存在と既存 check 保持だけに緩め、修正後の case set revision で full matrix を再測定し、新旧 measurement を混ぜない。証拠: [E1 full matrix measurement](docs/sketch/ja/2026-12-22-e1-full-matrix.md)。
 - [ ] **E1 adapter の retry observability を追加する** — transient 429/5xx、Retry-After wait、retry count を episode metrics または adapter diagnostics に残し、rate limit が measurement time/token に混入したかを rows から判定できるようにする。証拠: [E1 full matrix measurement](docs/sketch/ja/2026-12-22-e1-full-matrix.md)。
 - [ ] **minigo filesystem effect hook / file facade に zuru を移行する** — [minigo#1570](https://github.com/podhmo/minigo/issues/1570) で upstream hook/facade が入ったら、returned handle method coverage を zuru facade duplicate なしに取得し、selected package-level patch の削除可否を検証する。raw fd / `SyscallConn` 経由は complete capture 対象にしない。証拠: [file handle effect boundary の比較](docs/sketch/ja/2026-12-20-file-handle-effect-boundary.md)。
