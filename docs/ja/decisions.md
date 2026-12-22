@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: cancellation-aware failure retry acceptance criteria
+
+**決定:** fail-fast cancellation や task timeout を再検討するときの共通受け入れ条件を次の通りに固定する。第一に、causal failure と interrupted sibling を区別する。自分の error / timeout で終わった task・command は `status:error` と local error object を持ち、他の failure や cancellation policy によって中断された sibling は `status:cancelled` と cancellation error object を持つ。第二に、開始した `task` / `cmd` span は exact に一度だけ local outcome で閉じ、orphan subprocess を残さない。第三に、`run.end.failure_digest` には causal failure だけを入れ、interrupted sibling を混ぜない。timeout した task 自体は causal failure なので digest に入るが、その timeout や fail-fast policy によって中断された sibling は入らない。第四に、`--rerun-failed` は `status:error` の outermost task だけを選び、cancelled span だけの record からは task を再実行しない。causal failure と cancelled sibling が混ざる record でも cancelled sibling を independent failure として扱わない。第五に、これらの区別は dependency fail-fast と task timeout で同じ event representation を使う。
+
+**理由:** fail-fast prototype が抱えていた問題は subprocess を止めること自体ではなく、sibling task の local outcome が先に失敗した dependency の error で上書きされることだった。wrong attribution は failure digest、`show --failed`、`--rerun-failed` へそのまま伝播し、中断された sibling を失敗した仕事として再実行させる。timeout でも「時間切れになった本人」と「その結果中断された sibling」は別 outcome なので、同じ分類を先に固定しないと feature ごとに retry semantics がずれる。
+
+**影響:** 現行の graceful drain では dependency failure による sibling interruption が発生しないため、この条件は将来の fail-fast / timeout implementation gate である。run cancellation では cancelled span が failure digest と rerun-failed 対象から外れることを contract test で維持する。minigo upstream の cancellation API を評価するときは、速度や process termination だけでなく、この outcome 区別が event stream に表現できるかを受け入れ条件にする。
+
+**証拠:** [parallel dependency failure semantics の比較](../sketch/ja/2026-12-20-dependency-failure-semantics.md)、[`TestCancellationClosesDependencyTaskAsCancelled`](../../cmd/zuru/dependency_test.go)
+
 ## 2026-12-22: runtime Go toolchain contract review gate
 
 **決定:** 現在の supported runtime scope は partial bare-binary runtime とする。task API、host-bound stdlib package、local module source、local replace、populated module cache を使う Taskfile は `go` command なしで解釈できる。source-only stdlib package は readable な GOROOT、external module source は local source または populated module cache を必要とし、zuru は module download を行わない。`zuru doctor` では Go command 不在を runtime error ではなく tooling warning として扱い、Taskfile の direct import を host-bound / source-only stdlib / module-local source に分けて runtime source artifact の必要性を診断する。Go 非依存化を source-only stdlib へ拡大するかどうかは、v0.1.0 release artifact を作るまでに決める。判断入力は E2 の embedded payload cost、embedded resolver implementation cost、対象 package policy、E1 で観測する agent 利用上の必要性とし、release artifact の static linking 要否とは独立に決める。
