@@ -267,9 +267,16 @@ func main() {
 			os.Exit(2)
 		}
 		cleanup = func() { _ = os.RemoveAll(workDir) }
-	} else if err := os.MkdirAll(workDir, 0755); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+	} else {
+		workDir, err = filepath.Abs(workDir)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
+		if err := os.MkdirAll(workDir, 0755); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(2)
+		}
 	}
 	defer cleanup()
 	var results any
