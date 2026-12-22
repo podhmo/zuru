@@ -13,8 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/podhmo/minigo"
-
 	zuruevents "github.com/podhmo/zuru/internal/events"
 )
 
@@ -31,12 +29,25 @@ type runtimeImportScan struct {
 	sourceOrExternal []string
 }
 
+var hostBoundRuntimePackages = map[string]bool{
+	"bufio": true, "bytes": true, "context": true, "crypto/rand": true, "crypto/sha256": true,
+	"encoding/base64": true, "encoding/csv": true, "encoding/hex": true, "encoding/json": true,
+	"errors": true, "fmt": true, "hash/crc32": true, "html": true, "html/template": true,
+	"image/color": true, "image/png": true, "io": true, "maps": true, "math": true, "math/rand": true,
+	"net": true, "net/netip": true, "os": true, "os/exec": true, "path": true, "path/filepath": true,
+	"reflect": true, "regexp": true, "runtime": true, "slices": true, "sort": true, "strconv": true,
+	"strings": true, "sync": true, "sync/atomic": true, "syscall": true, "text/template": true,
+	"time": true, "unicode": true, "unicode/utf8": true, "unsafe": true,
+	"github.com/podhmo/minigo": true, "github.com/podhmo/minigo/host": true,
+	"github.com/podhmo/minigo/inspect": true, "github.com/podhmo/minigo/pkg/importmanager": true,
+	"github.com/podhmo/minigo/resolve": true,
+}
+
 func scanRuntimeImports(file string) (runtimeImportScan, error) {
 	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
 	if err != nil {
 		return runtimeImportScan{}, err
 	}
-	engine := minigo.NewEngine(filepath.Dir(file))
 	scan := runtimeImportScan{}
 	seen := map[string]bool{}
 	for _, imp := range parsed.Imports {
@@ -45,7 +56,7 @@ func scanRuntimeImports(file string) (runtimeImportScan, error) {
 			continue
 		}
 		seen[path] = true
-		if engine.BoundOf(path) != nil || path == "task" || path == "github.com/podhmo/zuru/task" {
+		if hostBoundRuntimePackages[path] || path == "task" || path == "github.com/podhmo/zuru/task" {
 			scan.hostBound = append(scan.hostBound, path)
 			continue
 		}
