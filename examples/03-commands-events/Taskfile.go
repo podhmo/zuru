@@ -2,15 +2,11 @@
 
 package main
 
-import (
-	"fmt"
-
-	"github.com/podhmo/zuru/task"
-)
+import "github.com/podhmo/zuru/task"
 
 // Default runs direct, shell, and captured-output command examples.
 func Default() error {
-	task.Deps(Direct, Shell, Capture, OrdinaryOutput)
+	task.Deps(Direct, Shell, Capture)
 	return nil
 }
 
@@ -32,16 +28,4 @@ func Capture() error {
 	}
 	task.Log("captured", out, "length", len(out))
 	return nil
-}
-
-// OrdinaryOutput compares script output with semantic task logs.
-func OrdinaryOutput() error {
-	fmt.Println("ordinary script output")
-	task.Log("semantic fact")
-	return nil
-}
-
-// FailCommand intentionally returns a failing subprocess for diagnostics.
-func FailCommand() error {
-	return task.Sh("printf 'intentional command failure\\n' >&2; exit 7")
 }

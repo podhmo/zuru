@@ -26,25 +26,3 @@ func Greet(name string, count int, excited bool) error {
 	}
 	return nil
 }
-
-// Tags shows a []string parameter, which requires --task-json.
-func Tags(values []string) error {
-	task.Log("tags", values)
-	return nil
-}
-
-// Whoami shows environment input with an empty-default fallback.
-func Whoami() error {
-	name := task.Env("ZURU_EXAMPLE_NAME")
-	if name == "" {
-		name = "world"
-	}
-	task.Log("environment name", name)
-	return nil
-}
-
-// Join shows variadic string arguments.
-func Join(parts ...string) error {
-	task.Log("variadic parts", parts)
-	return nil
-}
