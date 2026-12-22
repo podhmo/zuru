@@ -8,7 +8,7 @@
 - [x] **dry-run/replay semantics を canonical surface に明示する** — `task.Output` は dry-run で空文字を返し output-dependent branch が変わり得るが `go doc` になく、command replay が subprocess の filesystem side effect を再生しないことも help にない。writer API reference と CLI help の対応箇所へ追記する。証拠: [bare binary exploration run2](docs/sketch/ja/2026-12-20-bare-binary-exploration-run2.md)。
 - [ ] **machine consumer向け event schema の single source を作る** — Go の event/task parameter 型から JSON Schema を生成し、`zuru help events`、schema validation test、ドキュメントを同じ情報源から作る。`task.info.params` も JSON Schema で出し、consumer が design.md を事前に知っている前提を外す。証拠: [bare binary exploration run2](docs/sketch/ja/2026-12-20-bare-binary-exploration-run2.md)、[roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [ ] **run store と問い合わせ surface を作る** — stdout output format を保存済み run record の projection として整理し、失敗時だけの diagnostic log mirror の特例をなくす。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
-  - [ ] **run record を保存する** — 毎回の run を `.zuru/runs/<run_id>.jsonl` に全量保存する。
+  - [x] **run record を保存する** — 毎回の run を `.zuru/runs/<run_id>.jsonl` に全量保存する。
   - [ ] **`zuru show` を追加する** — `zuru show [run_id|last] [--task X] [--failed]` で失敗 span と関連出力だけを取り出せるようにする。
   - [ ] **`run.end` に failure digest を追加する** — 失敗した task/command の `span_id` と stderr 末尾数行を入れる。
   - [ ] **output format を projection として整理する** — jsonl / text / quiet の違いを記録内容ではなく見せ方の違いに揃える。

@@ -20,14 +20,87 @@ import (
 
 var version = "dev"
 
-type diagnosticLogFile interface {
+type eventLogFile interface {
 	io.Writer
 	io.Closer
 	Name() string
 }
 
-var createDiagnosticLog = func() (diagnosticLogFile, error) {
+var createDiagnosticLog = func() (eventLogFile, error) {
 	return os.CreateTemp("", "zuru-diagnostic-*.jsonl")
+}
+
+var createRunRecord = func(dir, runID string) (eventLogFile, error) {
+	info, err := os.Stat(dir)
+	if err != nil {
+		return nil, fmt.Errorf("stat taskfile directory: %w", err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("taskfile directory %q is not a directory", dir)
+	}
+	root := filepath.Join(dir, ".zuru", "runs")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return nil, err
+	}
+	gitignorePath := filepath.Join(root, ".gitignore")
+	if _, err := os.Stat(gitignorePath); os.IsNotExist(err) {
+		if err := os.WriteFile(gitignorePath, []byte("*\n"), 0644); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	return os.OpenFile(filepath.Join(root, runID+".jsonl"), os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
+}
+
+type eventMirror struct {
+	diagnostic    eventLogFile
+	diagnosticErr error
+	runRecord     eventLogFile
+	runRecordErr  error
+}
+
+func (m *eventMirror) Write(p []byte) (int, error) {
+	var first error
+	if m.runRecord != nil {
+		if err := writeEventLog(m.runRecord, p); err != nil {
+			if m.runRecordErr == nil {
+				m.runRecordErr = err
+			}
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	if m.diagnostic != nil {
+		if err := writeEventLog(m.diagnostic, p); err != nil {
+			if m.diagnosticErr == nil {
+				m.diagnosticErr = err
+			}
+			if first == nil {
+				first = err
+			}
+		}
+	}
+	return len(p), first
+}
+
+func writeEventLog(w io.Writer, p []byte) error {
+	n, err := w.Write(p)
+	if err == nil && n != len(p) {
+		err = io.ErrShortWrite
+	}
+	return err
+}
+
+func (m *eventMirror) setDiagnostic(f eventLogFile) {
+	m.diagnostic = f
+	m.diagnosticErr = nil
+}
+
+func (m *eventMirror) setRunRecord(f eventLogFile) {
+	m.runRecord = f
+	m.runRecordErr = nil
 }
 
 func main() {
@@ -41,26 +114,29 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	rawArgv := append([]string(nil), argv...)
 	argv, outputFormat, formatErr := resolveOutputFormat(argv, os.Getenv)
 	emitter := zuruevents.NewEmitter(stdout)
+	mirror := &eventMirror{}
+	emitter.SetMirror(mirror)
 	if formatErr == nil {
 		emitter.SetFormat(outputFormat)
 	}
 	started := time.Now()
-	var diagnosticLog diagnosticLogFile
+	var diagnosticLog eventLogFile
 	var diagnosticLogPath string
+	var runRecord eventLogFile
+	var runRecordPath string
 	defer func() {
-		if diagnosticLog == nil {
-			return
+		if diagnosticLog != nil {
+			_ = diagnosticLog.Close()
+			if exitCode == 0 {
+				_ = os.Remove(diagnosticLogPath)
+			}
 		}
-		_ = diagnosticLog.Close()
-		if exitCode == 0 {
-			_ = os.Remove(diagnosticLogPath)
+		if runRecord != nil {
+			_ = runRecord.Close()
 		}
 	}()
-	setupDiagnosticLog := func(suppressStdout bool) error {
+	setupDiagnosticLog := func() error {
 		if diagnosticLog != nil {
-			if suppressStdout {
-				emitter.SetFilter(quietEventFilter)
-			}
 			return nil
 		}
 		f, err := createDiagnosticLog()
@@ -69,30 +145,66 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		}
 		diagnosticLog = f
 		diagnosticLogPath = f.Name()
-		emitter.SetMirror(f)
-		if suppressStdout {
-			emitter.SetFilter(quietEventFilter)
-		}
+		mirror.setDiagnostic(f)
 		return nil
 	}
 	setupModeDiagnosticLog := func(suppressStdout bool) error {
+		if suppressStdout {
+			emitter.SetFilter(quietEventFilter)
+		}
 		if outputFormat != zuruevents.FormatText && !suppressStdout {
 			return nil
 		}
-		return setupDiagnosticLog(suppressStdout)
+		return setupDiagnosticLog()
+	}
+	setupRunRecord := func(files []string) error {
+		if runRecord != nil {
+			return nil
+		}
+		if info, err := os.Stat(files[0]); err != nil || !info.Mode().IsRegular() {
+			return nil
+		}
+		f, err := createRunRecord(taskfileDir(files[0]), emitter.RunID())
+		if err != nil {
+			return err
+		}
+		runRecord = f
+		runRecordPath = f.Name()
+		mirror.setRunRecord(f)
+		return nil
 	}
 	finishRun := func(status string, code, taskStartedCount, taskInfoCount, commandCount int) int {
 		diagnosticLogIncomplete := false
-		if diagnosticLog != nil {
-			if err := emitter.MirrorError(); err != nil {
-				diagnosticLogIncomplete = true
-				emitter.Emit("error", zuruevents.ErrorData("internal", "write diagnostic log", err))
-				if code == 0 {
-					status, code = "error", 3
-				}
+		runRecordIncomplete := false
+		if err := mirror.diagnosticErr; err != nil {
+			diagnosticLogIncomplete = true
+			emitter.Emit("error", zuruevents.ErrorData("internal", "write diagnostic log", err))
+			if code == 0 {
+				status, code = "error", 3
 			}
 		}
-		return emitRunEndWithDiagnosticLog(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, diagnosticLogPath, diagnosticLogIncomplete)
+		if err := mirror.runRecordErr; err != nil {
+			runRecordIncomplete = true
+			emitter.Emit("error", zuruevents.ErrorData("internal", "write run record", err))
+			if code == 0 {
+				status, code = "error", 3
+			}
+		}
+		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, diagnosticLogPath, diagnosticLogIncomplete, runRecordPath, runRecordIncomplete, func(_ error, data map[string]any) {
+			if mirror.diagnosticErr != nil {
+				data["diagnostic_log_incomplete"] = true
+				if diagnosticLogPath != "" {
+					data["diagnostic_log_path"] = diagnosticLogPath
+				}
+			}
+			if mirror.runRecordErr != nil {
+				data["run_record_incomplete"] = true
+			}
+			if code == 0 {
+				data["status"] = "error"
+				data["exit_code"] = 3
+			}
+		})
 	}
 	finishUsageWithDiagnostics := func(message string) int {
 		setupErr := setupModeDiagnosticLog(false)
@@ -139,9 +251,19 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		writeHelp(stdout, opts.longHelp)
 		return 0
 	}
-	if err := setupModeDiagnosticLog(opts.quiet); err != nil {
+	diagnosticSetupErr := setupModeDiagnosticLog(opts.quiet)
+	var runRecordSetupErr error
+	if cmd == "run" {
+		runRecordSetupErr = setupRunRecord(opts.files)
+	}
+	if diagnosticSetupErr != nil || runRecordSetupErr != nil {
 		emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
-		emitter.Emit("error", zuruevents.ErrorData("internal", "create diagnostic log", err))
+		if diagnosticSetupErr != nil {
+			emitter.Emit("error", zuruevents.ErrorData("internal", "create diagnostic log", diagnosticSetupErr))
+		}
+		if runRecordSetupErr != nil {
+			emitter.Emit("error", zuruevents.ErrorData("internal", "create run record", runRecordSetupErr))
+		}
 		return finishRun("error", 3, 0, 0, 0)
 	}
 	emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
@@ -411,13 +533,19 @@ func quietEventFilter(typ string, data any) bool {
 	return status != "ok"
 }
 
+func taskfileDir(file string) string {
+	if abs, err := filepath.Abs(file); err == nil {
+		return filepath.Dir(abs)
+	}
+	cwd, _ := os.Getwd()
+	return cwd
+}
+
 func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, tasks []runner.TaskSpec, dryRun bool) {
 	invocationCWD, _ := os.Getwd()
 	cwd := invocationCWD
 	if len(files) > 0 {
-		if abs, err := filepath.Abs(files[0]); err == nil {
-			cwd = filepath.Dir(abs)
-		}
+		cwd = taskfileDir(files[0])
 	}
 	data := map[string]any{
 		"command":        command,
@@ -438,11 +566,7 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 	e.Emit("run.start", data)
 }
 
-func emitRunEnd(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int) int {
-	return emitRunEndWithDiagnosticLog(e, started, status, code, taskStartedCount, taskInfoCount, commandCount, "", false)
-}
-
-func emitRunEndWithDiagnosticLog(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, diagnosticLogPath string, diagnosticLogIncomplete bool) int {
+func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, diagnosticLogPath string, diagnosticLogIncomplete bool, runRecordPath string, runRecordIncomplete bool, onMirrorError func(error, map[string]any)) int {
 	data := map[string]any{
 		"status":             status,
 		"exit_code":          code,
@@ -457,8 +581,22 @@ func emitRunEndWithDiagnosticLog(e *zuruevents.Emitter, started time.Time, statu
 	if diagnosticLogIncomplete {
 		data["diagnostic_log_incomplete"] = true
 	}
-	e.Emit("run.end", data)
-	return code
+	if runRecordPath != "" {
+		data["run_record_path"] = runRecordPath
+	}
+	if runRecordIncomplete {
+		data["run_record_incomplete"] = true
+	}
+	finalCode := code
+	e.EmitContextWithMirrorErrorHandler("run.end", "", "", "", data, func(err error) {
+		if onMirrorError != nil {
+			onMirrorError(err, data)
+		}
+		if code, ok := data["exit_code"].(int); ok {
+			finalCode = code
+		}
+	})
+	return finalCode
 }
 
 type zuruProvenance struct {
@@ -583,6 +721,8 @@ Execution model:
   diagnostic logs are observability artifacts, not --replay-commands fixtures
   diagnostic log write failures are reported with diagnostic_log_incomplete and fail otherwise successful runs
   use quiet mode only when the realtime JSONL event stream is not being consumed for observability
+  zuru run stores the full JSONL event stream in .zuru/runs/<run_id>.jsonl under the Taskfile directory
+  run records persist after successful runs and may contain command/script output verbatim, including secrets
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
   zuru list is static discovery; zuru run is the execution check
   explicitly named files load even when build tags would exclude them

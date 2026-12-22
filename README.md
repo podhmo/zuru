@@ -49,6 +49,10 @@ ZURU_REPORT_FORMAT=text zuru run
 
 `--format` overrides `ZURU_REPORT_FORMAT` and may appear before or after the command. Text output is lossy, so machine consumers should use the default JSONL stream. In text mode, zuru mirrors the full JSONL event stream to a temporary diagnostic log and retains it when the invocation does not complete successfully.
 
+## Run records
+
+Each `zuru run` stores the full JSONL event stream in `.zuru/runs/<run_id>.jsonl` under the Taskfile directory, including runs whose stdout is quiet or text-rendered. The terminal `run.end` event includes `run_record_path`. Records persist after successful runs and may contain command or script output verbatim, including secrets. zuru creates `.zuru/runs/.gitignore` to keep them out of git by default; records are written with owner-only permissions.
+
 ## Quiet execution
 
 For side-effect-only runs where the realtime JSONL event stream is not consumed, use `--quiet` (or `-q`):

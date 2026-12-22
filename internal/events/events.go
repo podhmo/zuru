@@ -100,6 +100,17 @@ func (e *Emitter) Emit(typ string, data any) {
 }
 
 func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) {
+	e.emitContext(typ, spanID, parentSpanID, task, data, nil)
+}
+
+// EmitContextWithMirrorErrorHandler emits an event like EmitContext. If the
+// mirror write for this event fails, handle can update mutable event data
+// before the event is rendered to stdout.
+func (e *Emitter) EmitContextWithMirrorErrorHandler(typ, spanID, parentSpanID, task string, data any, handle func(error)) {
+	e.emitContext(typ, spanID, parentSpanID, task, data, handle)
+}
+
+func (e *Emitter) emitContext(typ, spanID, parentSpanID, task string, data any, handleMirrorError func(error)) {
 	if data == nil {
 		data = map[string]any{}
 	}
@@ -128,8 +139,15 @@ func (e *Emitter) EmitContext(typ, spanID, parentSpanID, task string, data any) 
 		if err == nil && n != len(buf.Bytes()) {
 			err = io.ErrShortWrite
 		}
-		if err != nil && e.mirrorErr == nil {
-			e.mirrorErr = err
+		if err != nil {
+			if e.mirrorErr == nil {
+				e.mirrorErr = err
+			}
+			if handleMirrorError != nil {
+				handleMirrorError(err)
+				buf.Reset()
+				_ = json.NewEncoder(&buf).Encode(ev)
+			}
 		}
 	}
 	if e.filter != nil && !e.filter(typ, data) {

@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: persistent run records
+
+**決定:** `zuru run` は option parsing に成功した invocation の full JSONL event stream を Taskfile directory 配下の `.zuru/runs/<run_id>.jsonl` に保存する。stdout format が JSONL、text、quiet のいずれでも同じ record を streaming mirror し、成功時にも残す。terminal `run.end` event の `run_record_path` に absolute path を入れ、write failure では `run_record_incomplete:true` を入れて、他の failure がなければ exit status 3 にする。`.zuru/runs/.gitignore` を自動作成し、default では git に入らないようにする。directory/file は owner-only permission で作る。`list`、help、version、doctor、init、CLI usage error は record を作らない。diagnostic log は引き続き failure-focused な temporary artifact であり、persistent run record とは分ける。
+
+**理由:** stdout を consume しなかった run を後から調べられるようにし、将来の `show`、failure digest、failure-only rerun の入力を stdout rendering とは独立した lossless artifact に置くため。memory buffering では大きな command/script output に耐えられないため、実行中から file へ streaming する。text/quiet 用の temporary diagnostic mirror だけでは成功 run が残らず、queryable run history の土台にならない。
+
+**影響:** run record は command/script output を verbatim に含み secret を含み得る sensitive artifact である。project ごとの `.zuru/runs` に蓄積するため、利用者は必要に応じて cleanup する。run record は command replay fixture ではなく、`--record-commands` / `--replay-commands` の形式とは別物である。stdout の realtime event contract は変えない。
+
+**証拠:** [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)、[`TestRunStoresFullEventStream`](../../cmd/zuru/main_test.go)、[`TestQuietRunRecordKeepsSuppressedEvents`](../../cmd/zuru/main_test.go)、[`TestRunRecordWriteFailureIsReported`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-21: examples HTML は GitHub Pages artifact deploy で公開する
 
 **決定:** `examples/` の static HTML site は repository に生成物を commit せず、`main` への push 時に workflow が `scripts/examples-html.sh` を実行して Pages artifact として deploy する。renderer は Markdown/static-site dependency を持たない `internal/tool/examplesite` とし、README、source、curated command capture から生成する。capture は人間向けに `ZURU_REPORT_FORMAT=text` を使うが、machine-readable contract の canonical form は JSONL のままとする。custom domain、versioned archive、external static hosting dependency は持たない。
