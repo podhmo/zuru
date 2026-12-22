@@ -246,7 +246,7 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 
 ## 9. JSONL event stream
 
-event schema の single source は `internal/events` の Go type registry とする。`zuru help events` はその registry から生成した JSON Schema document を返し、machine consumer は design document を事前に読まなくても現在の envelope と event ごとの `data` shape を取得できる。`task.info.data.params` は positional ordering と variadic metadataを保持し、additive な `params_schema` は `--task-json` の named `params` object に対応する JSON Schema とする。
+event schema の single source は `internal/events` の Go type registry とする。`zuru help events` はその registry から生成した JSON Schema document を返し、machine consumer は design document を事前に読まなくても現在の envelope と event ごとの `data` shape を取得できる。`task.info.data.params` は positional ordering と variadic metadataを保持し、additive な `params_schema` は `--task-json` の named `params` object に対応する JSON Schema とする。名前なし、blank `_`、重複した implementation parameter name は positional order を変えずに一意な `argN` 系の machine name へ正規化し、runner の named input と `params_schema` で同じ名前を使う。
 
 ### 9.1 共通 envelope
 

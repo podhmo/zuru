@@ -105,7 +105,7 @@ func taskShape(ft *ast.FuncType) ([]TaskParam, bool) {
 				return nil, false
 			}
 			if len(f.Names) == 0 {
-				params = append(params, TaskParam{Name: fmt.Sprintf("arg%d", len(params)+1), Type: typ, Variadic: variadic})
+				params = append(params, TaskParam{Type: typ, Variadic: variadic})
 				continue
 			}
 			for _, n := range f.Names {
@@ -130,7 +130,39 @@ func taskShape(ft *ast.FuncType) ([]TaskParam, bool) {
 			return nil, false
 		}
 	}
+	uniqueTaskParamNames(params)
 	return params, true
+}
+
+func uniqueTaskParamNames(params []TaskParam) {
+	explicitFirst := map[string]int{}
+	used := map[string]bool{}
+	for i, param := range params {
+		if !isExplicitTaskParamName(param.Name) {
+			continue
+		}
+		if _, ok := explicitFirst[param.Name]; !ok {
+			explicitFirst[param.Name] = i
+			used[param.Name] = true
+		}
+	}
+	for i := range params {
+		name := params[i].Name
+		if isExplicitTaskParamName(name) && explicitFirst[name] == i {
+			continue
+		}
+		base := fmt.Sprintf("arg%d", i+1)
+		candidate := base
+		for suffix := 2; used[candidate]; suffix++ {
+			candidate = fmt.Sprintf("%s_%d", base, suffix)
+		}
+		params[i].Name = candidate
+		used[candidate] = true
+	}
+}
+
+func isExplicitTaskParamName(name string) bool {
+	return name != "" && name != "_"
 }
 
 func taskParamType(expr ast.Expr) (typ string, variadic bool, ok bool) {

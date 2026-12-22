@@ -126,6 +126,9 @@ func Default() error { return nil }
 
 // Deploy has typed arguments.
 func Deploy(env string, replicas int, dryRun bool) error { return errors.New("boom") }
+
+// Build has blank typed arguments.
+func Build(_ string, _ int) {}
 `,
 	})
 	file := filepath.Join(dir, "Taskfile.go")
@@ -134,13 +137,16 @@ func Deploy(env string, replicas int, dryRun bool) error { return errors.New("bo
 		t.Fatalf("list exit code = %d: %#v", code, events)
 	}
 	infos := eventsOfType(events, "task.info")
-	if len(infos) != 2 {
+	if len(infos) != 3 {
 		t.Fatalf("task.info count = %d", len(infos))
 	}
-	var deploy testEvent
+	var deploy, build testEvent
 	for _, info := range infos {
 		if info.Data["name"] == "Deploy" {
 			deploy = info
+		}
+		if info.Data["name"] == "Build" {
+			build = info
 		}
 		if info.Data["name"] == "Default" {
 			if doc, hasDoc := info.Data["doc"]; !hasDoc || doc != "" {
@@ -165,6 +171,34 @@ func Deploy(env string, replicas int, dryRun bool) error { return errors.New("bo
 	required := paramsSchema["required"].([]any)
 	if len(required) != 3 || required[0] != "env" || required[1] != "replicas" || required[2] != "dryRun" {
 		t.Fatalf("params_schema required mismatch: %#v", required)
+	}
+
+	if build.Data == nil {
+		t.Fatalf("Build task.info missing: %#v", infos)
+	}
+	buildParamsSchema, ok := build.Data["params_schema"].(map[string]any)
+	if !ok {
+		t.Fatalf("Build params_schema mismatch: %#v", build.Data)
+	}
+	buildRequired := buildParamsSchema["required"].([]any)
+	if len(buildRequired) != 2 || buildRequired[0] != "arg1" || buildRequired[1] != "arg2" {
+		t.Fatalf("Build params_schema required mismatch: %#v", buildRequired)
+	}
+	paramCompiler := jsonschema.NewCompiler()
+	if err := paramCompiler.AddResource("urn:build-params", buildParamsSchema); err != nil {
+		t.Fatal(err)
+	}
+	buildSchema, err := paramCompiler.Compile("urn:build-params")
+	if err != nil {
+		t.Fatalf("Build params_schema does not compile: %v", err)
+	}
+	if err := buildSchema.Validate(map[string]any{"arg1": "x", "arg2": 2}); err != nil {
+		t.Fatalf("Build params_schema rejects generated named input: %v", err)
+	}
+
+	code, events = runCLIValidatingSchema(t, "run", "-f", file, "--task-json", `{"name":"Build","params":{"arg1":"x","arg2":2}}`)
+	if code != 0 {
+		t.Fatalf("generated named blank-parameter input exit code = %d: %#v", code, events)
 	}
 
 	code, events = runCLIValidatingSchema(t, "run", "-f", file, "Deploy:prod,2,true")
