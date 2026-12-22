@@ -19,6 +19,16 @@ func TestIsStdlibImport(t *testing.T) {
 	}
 }
 
+func TestMeasureProfileAllowsEmptyClosure(t *testing.T) {
+	profile, err := measureProfile("empty", nil, map[string]packageInfo{}, t.TempDir(), 12345, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if profile.EmbeddedZuruBinaryBytes != 12345 || profile.EmbeddingDeltaBytes != 0 || profile.PayloadOverheadBytes != 0 {
+		t.Fatalf("empty closure profile mismatch: %#v", profile)
+	}
+}
+
 func TestParseImportsFromSource(t *testing.T) {
 	src := []byte(`package main
 

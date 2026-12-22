@@ -419,6 +419,10 @@ func measureProfile(name string, seeds []string, packages map[string]packageInfo
 		SourceBytes:             stats.bytes,
 		BaselineZuruBinaryBytes: baselineSize,
 	}
+	if len(packages) == 0 {
+		profile.EmbeddedZuruBinaryBytes = baselineSize
+		return profile, nil
+	}
 	assetsRoot := filepath.Join(sourceCopy, "cmd", "zuru", "stdlib")
 	if err := os.RemoveAll(assetsRoot); err != nil {
 		return profile, err
