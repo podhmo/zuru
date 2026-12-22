@@ -7,6 +7,7 @@
 - [x] **`run` subcommandでもhelp aliasを受理する** — `zuru run --help` / `-h` は hidden help alias として plain text helpへ寄せるか、designのalias scopeをtop-level invocationに限定すると明確化する。現行は `unknown flag --help` の JSONL usage errorで exit 2 になる。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
 - [x] **agent evaluation harnessの`-work`再利用をfreshにする** — 同じ`-work`で再実行するとcase workspaceを削除せずoverlayだけするため、rerun-failed casesでは前回stateが残り初期失敗を再現できない。workspaceを再作成するか、既存workspaceでは明示的にerrorにする。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
 - [x] **design.mdのrun record retention文を修正する** — `対象外とする v0.1.0 の retention` と文が接続し、句点が欠けている。retention policyの責務が分かる最小修正を入れる。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
+- [ ] **E1 provider adapterでrun store measurementを実行する** — generic process adapter contract は実装済みだが、provider APIを使う concrete adapterと stdout-only/run-store の測定は未実行。provider reported token usageを返すadapterで3 episode measurementを行い、zuru-mcp-adoption と runtime contract の判断入力にする raw rowsを残す。証拠: [agent measurement protocol](docs/sketch/ja/2026-12-22-agent-evaluation-protocol.md)。
 
 ## Roadmap
 
