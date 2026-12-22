@@ -158,7 +158,7 @@ func convertTaskArg(raw any, param TaskParam, positional bool) (runtime.Value, e
 		for i, item := range items {
 			elems[i] = item
 		}
-		return &runtime.Slice{Elems: elems}, nil
+		return runtime.NewSlice(elems, nil), nil
 	}
 	return nil, fmt.Errorf("unsupported task parameter type %s", param.Type)
 }

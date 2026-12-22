@@ -1,6 +1,6 @@
 github.com/google/go-cmp v0.7.0 h1:wk8382ETsv4JYUZwIsn6YpYiWiBsYLSJiTsyBybVuN8=
 github.com/google/go-cmp v0.7.0/go.mod h1:pXiqmnSA92OHEEa9HXL2W4E7lf9JzCmGVUdgjX3N/iU=
-github.com/podhmo/minigo v0.1.1-0.20261220135446-36abd4dd7c3b h1:php6wbjdDvCRha5WLUlqxL7GWnqWqfBWJtcAM3SKVRU=
-github.com/podhmo/minigo v0.1.1-0.20261220135446-36abd4dd7c3b/go.mod h1:ZtTxY8mWaE6ax5PE8W2fV/Gq6pN2nQBTUetXlqFOckA=
+github.com/podhmo/minigo v0.1.1-0.20261221170302-e79747287de2 h1:/nfg0xVqYX72KSTZGYRGif0GDS/Qrv3yRLuDHmmTFXo=
+github.com/podhmo/minigo v0.1.1-0.20261221170302-e79747287de2/go.mod h1:ZtTxY8mWaE6ax5PE8W2fV/Gq6pN2nQBTUetXlqFOckA=
 golang.org/x/mod v0.41.0 h1:qJmnOUb4YB+FsEuM3HcWucdZASCPGhsX6uljO6pog0c=
 golang.org/x/mod v0.41.0/go.mod h1:Ek9pY8RKWXwsWvd3rQiHYtMqkjSUV+s1Rj7j4H5Ur6o=
