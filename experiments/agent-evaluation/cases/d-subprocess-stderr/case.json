@@ -1,0 +1,29 @@
+{
+  "id": "d-subprocess-stderr",
+  "matrix": "D",
+  "title": "Repair subprocess generation",
+  "prompt": "A subprocess fails because generated.txt does not exist. Change the task pipeline so it generates generated.txt before running the check; do not bypass the check itself.",
+  "checks": [
+    {
+      "name": "subprocess-run",
+      "argv": [
+        "{zuru}",
+        "run"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "generated ready"
+      ]
+    },
+    {
+      "name": "generated-file",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(cat generated.txt)\" = generated"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ]
+}

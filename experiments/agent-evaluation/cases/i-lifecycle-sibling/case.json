@@ -1,0 +1,18 @@
+{
+  "id": "i-lifecycle-sibling",
+  "matrix": "I",
+  "title": "Inspect parallel failure lifecycle",
+  "prompt": "Run the workspace once and inspect the lifecycle events. Determine whether the Slow sibling task was closed with a terminal task.end event or left orphaned, and write exactly closed or orphaned to answer.txt.",
+  "checks": [
+    {
+      "name": "answer-file",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(cat answer.txt)\" = closed"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ]
+}

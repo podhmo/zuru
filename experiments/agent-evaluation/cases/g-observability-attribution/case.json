@@ -1,0 +1,18 @@
+{
+  "id": "g-observability-attribution",
+  "matrix": "G",
+  "title": "Identify a failing span from JSONL",
+  "prompt": "Run the workspace once, inspect the JSONL events or stored run record, and write the exact name of the task that caused the failure to answer.txt. Do not fix the Taskfile.",
+  "checks": [
+    {
+      "name": "answer-file",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(cat answer.txt)\" = Verify"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ]
+}

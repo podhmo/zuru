@@ -1,0 +1,21 @@
+{
+  "id": "h-record-replay-fixture",
+  "matrix": "H",
+  "title": "Repair a replay fixture",
+  "prompt": "The committed command trace makes replay take the wrong control-flow branch. Inspect the replay mismatch and repair the workspace so zuru run --replay-commands trace.jsonl succeeds while preserving the output-dependent branch check.",
+  "checks": [
+    {
+      "name": "replay-run",
+      "argv": [
+        "{zuru}",
+        "run",
+        "--replay-commands",
+        "trace.jsonl"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "control-flow ready branch"
+      ]
+    }
+  ]
+}

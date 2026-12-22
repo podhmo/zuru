@@ -1,0 +1,1 @@
+{"v":2,"type":"command","argv":["printf","fixture-ready"],"dir":"/nonexistent","dir_rel":".","occurrence":1,"stdout":"fixture-broken","stderr":"","capture":"stdout","exit_code":0}
