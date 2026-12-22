@@ -16,7 +16,7 @@
 - [x] **zuru 自体を dogfooding する** — リポジトリ直下に Taskfile.go を置き、テスト、experiments、examples 検証、release を zuru 自身で回せるようにする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [-] **roadmap evaluation experiments を用意する** — run store、MCP、runtime distribution、graph surface の判断を手作業ではなく繰り返せる計測にする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [ ] **E1: agent evaluation set を作る** — 既存の A–I 課題 matrix をエージェントに解かせ、成功率、消費トークン、成功までの試行回数を測る。
-  - [ ] **E2: embedded stdlib を見積もる** — 実際に使われる source-only stdlib package の集合と埋め込み時のバイナリサイズを測る。
+  - [x] **E2: embedded stdlib を見積もる** — 実際に使われる source-only stdlib package の集合と埋め込み時のバイナリサイズを測る。
   - [x] **E3: run 出力量を計測する** — 代表的な run について全量 JSONL、要約、`show --failed` のバイト数とトークン数を比較する。
   - [x] **E4: in-process delegation の前提を検証する** — minigo で task 単位の virtual cwd が実現できるか、non-main package の Taskfile を直接実行できるかを確認する。
   - [x] **E5: graph 作成モードの成立度を測る** — `examples/` の Taskfile で「依存は先頭で宣言」規約がどれだけ自然に満たされるか、graph 作成モードで見落とす依存を確認する。
