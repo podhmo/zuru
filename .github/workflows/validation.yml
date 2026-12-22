@@ -25,3 +25,16 @@ jobs:
 
       - name: run zuru tests
         run: go test ./...
+
+  bare-binary:
+    name: bare binary distribution checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: check release linking and Go-less runtime boundary
+        run: sh scripts/check-bare-binary.sh

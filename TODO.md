@@ -19,7 +19,7 @@
 - [x] **CLI→minigo→event→rerun の `[]string` roundtrip を互換確認に追加する** — compact/virtual slice backing の表現差が CLI 入力、event metadata、rerun 復元を往復しても落ちないことを確認する。証拠: [PR #75 review](https://github.com/podhmo/zuru/pull/75)。
 - [x] **schema validation を共通 JSONL test helper に広げる** — 正常系 JSONL test は共通 helper で canonical schema に valid であることを確認し、text format と意図的に壊した入力は対象外にする。証拠: [PR #82 review](https://github.com/podhmo/zuru/pull/82)。
 - [x] **event schema 生成物と emitter coverage の drift を CI で検出する** — 生成した schema から document field list を生成して差分検査し、実際の emitter が出す event 種別と registry の過不足も検出する。証拠: [PR #89 review](https://github.com/podhmo/zuru/pull/89)。
-- [ ] **bare binary distribution checks を CI 化する** — 生成 artifact の link mode と runtime Go toolchain dependency を独立に検査し、bare binary での実行可否を release 前に確認する。証拠: [PR #83 review](https://github.com/podhmo/zuru/pull/83)。
+- [x] **bare binary distribution checks を CI 化する** — 生成 artifact の link mode と runtime Go toolchain dependency を独立に検査し、bare binary での実行可否を release 前に確認する。証拠: [PR #83 review](https://github.com/podhmo/zuru/pull/83)。
 - [ ] **runtime Go toolchain contract の判断条件を固定する** — 判断期限、Go がない環境での doctor 診断とサポート範囲を決め、配布物の静的リンク要否とは独立に contract test へ落とす。証拠: [PR #88 review](https://github.com/podhmo/zuru/pull/88)。
 - [ ] **fail-fast/timeout 再検討の受け入れ条件を定義する** — 失敗した依存と中断された sibling を区別し、中断された sibling が failure digest や rerun-failed 対象に混ざらないことを timeout と共通の条件にする。証拠: [PR #90 review](https://github.com/podhmo/zuru/pull/90)。
 - [-] **roadmap evaluation experiments を用意する** — run store、MCP、runtime distribution、graph surface の判断を手作業ではなく繰り返せる計測にする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
