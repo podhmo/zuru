@@ -130,7 +130,7 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 	if scan, err := scanRuntimeImports(file); err != nil {
 		checks = append(checks, doctorCheck{Name: "runtime_source_inputs", Status: "warn", Message: "cannot scan Taskfile imports", Hint: err.Error()})
 	} else if len(scan.sourceOnlyStdlib) == 0 && len(scan.sourceOrExternal) == 0 {
-		checks = append(checks, doctorCheck{Name: "runtime_source_inputs", Status: "ok", Message: "declared imports are host-bound", Hint: "zuru list/run supports this Taskfile without the go command"})
+		checks = append(checks, doctorCheck{Name: "runtime_source_inputs", Status: "ok", Message: "declared imports are host-bound", Hint: "these imports do not need Go source artifacts; commands run by the task may still require Go or other executables"})
 	} else {
 		parts := []string{}
 		if len(scan.sourceOnlyStdlib) != 0 {

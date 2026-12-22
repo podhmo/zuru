@@ -74,6 +74,10 @@ func Default() error { return nil }
 	if byName["runtime_source_inputs"].Data["status"] != "ok" {
 		t.Fatalf("runtime_source_inputs should be ok for host-bound-only imports: %#v", checks)
 	}
+	hint := byName["runtime_source_inputs"].Data["hint"].(string)
+	if !strings.Contains(hint, "commands run by the task may still require Go") {
+		t.Fatalf("host-bound runtime hint overclaims Go-less execution: %#v", byName["runtime_source_inputs"].Data)
+	}
 }
 
 func TestDoctorExplainsRuntimeSourceInputsWithoutGo(t *testing.T) {
