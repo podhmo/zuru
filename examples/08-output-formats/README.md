@@ -8,9 +8,10 @@ Learn how the canonical JSONL stream relates to human-oriented text output and q
 zuru --format text run
 zuru run --quiet
 zuru run --quiet Fail
+zuru show last --failed
 ```
 
-`Fail` is expected to exit with status 1. The first two commands are expected to succeed.
+`Fail` is expected to exit with status 1. The first two commands and the final `zuru show` are expected to succeed.
 
 ## Observe
 
@@ -19,7 +20,7 @@ zuru run --quiet Fail
 - text output keeps semantic logs, command lines, command output, and failures readable without a `jq` pipeline.
 - a successful quiet run prints nothing. Use it only when the realtime stream is not consumed.
 - a failing quiet run prints only error diagnostics and the terminal status.
-- JSONL, text, and quiet output are projections of the same full run record. Failed runs print the record path in the terminal status; inspect it with `zuru show last` or `zuru show last --failed`.
+- JSONL, text, and quiet output are projections of the same full run record. Failed runs print the record path in the terminal status; inspect failure-scoped events with `zuru show last --failed` without starting a new run.
 - run records may contain command output verbatim, including secrets. Treat retained records as sensitive artifacts.
 
 Compare the shapes explicitly:

@@ -37,4 +37,4 @@ zuru run | jq -r 'select(.type == "log" or .type == "script.output") | [.type, .
 
 Use `--task-json` for commas, whitespace, empty strings, arrays, booleans, and integers when exact machine-generated invocation matters. `ZURU_EXAMPLE_NAME` is optional and intentionally not a secret.
 
-There is no filesystem side effect in this example.
+Apart from zuru's run record under `.zuru/runs/`, there is no filesystem side effect in this example.

@@ -55,6 +55,19 @@ zuru run DependencyError |
 4. inspect command stderr/exit code for `command` errors
 5. inspect the first failing dependency for `dependency` errors
 
+## Inspect the failure record
+
+After a failing probe, inspect the stored run instead of rerunning blindly:
+
+```sh
+zuru run CommandError
+zuru show last --failed
+```
+
+`run.end.data.failure_digest` points at failed task/command spans and carries short stderr tails. `zuru show last --failed` uses that digest to select failure spans and descendant output without starting a new run.
+
+After fixing the underlying cause, `zuru run --rerun-failed last` reruns outermost failed task invocations with typed arguments restored. It does not restore dependency completion state or side effects, so it is not automatically the narrowest safe retry. When preparation or successful siblings are non-idempotent, use the run record to choose the retry scope; an explicit narrower task invocation can be safer than rerunning the whole pipeline.
+
 ## Side effects
 
-The probes execute only local `sh`/`sleep` commands. They write no files.
+The probes execute only local `sh`/`sleep` commands. Apart from zuru run records, they write no files.

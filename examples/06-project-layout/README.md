@@ -57,4 +57,4 @@ Cross-directory files are not merged into one interpreted package.
 
 ## Side effects
 
-The recursive demo starts another local zuru process. It writes no files.
+The recursive demo starts another local zuru process. Apart from zuru run records, it writes no files.

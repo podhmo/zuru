@@ -46,8 +46,8 @@ Then review the diff before committing. Recorded stdout and stderr are verbatim 
 
 ## What replay does and does not do
 
-Replay reproduces recorded stdout, stderr, and exit codes so output-dependent branches can be tested deterministically. It does not recreate files written by the original subprocess and it is not a filesystem snapshot.
+Replay reproduces recorded stdout, stderr, and exit codes so output-dependent branches can be tested deterministically. It does not recreate files written by the original subprocess and it is not a filesystem snapshot. Run records under `.zuru/runs/` are observability artifacts, not replay fixtures.
 
 ## Side effects
 
-Record/replay in this example writes only the fixture when recording. The replay run writes no files.
+Record/replay in this example writes only the fixture when recording. Apart from zuru's run record, the replay run writes no files.

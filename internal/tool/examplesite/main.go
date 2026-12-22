@@ -83,6 +83,7 @@ var commandSpecs = map[string][]commandSpec{
 	"07-error-taxonomy": {
 		{Command: "zuru run TaskError", WantStatus: 1},
 		{Command: "zuru run CommandError", WantStatus: 1},
+		{Command: "zuru show last --failed"},
 		{Command: "zuru run DependencyError", WantStatus: 1},
 		{Command: "zuru run ExitError", WantStatus: 1},
 		{Command: "zuru run CycleA", WantStatus: 1},
@@ -92,6 +93,7 @@ var commandSpecs = map[string][]commandSpec{
 		{Command: "zuru --format text run"},
 		{Command: "zuru run --quiet"},
 		{Command: "zuru run --quiet Fail", WantStatus: 1},
+		{Command: "zuru show last --failed"},
 	},
 }
 

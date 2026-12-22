@@ -28,7 +28,7 @@ Important points:
 
 ## Side effects
 
-The parallel demo executes `sh -c 'sleep 0.1'` through `task.Sh`. It writes no files.
+The parallel demo executes `sh -c 'sleep 0.1'` through `task.Sh`. Apart from zuru's run record, it writes no files.
 
 ## Non-goal
 

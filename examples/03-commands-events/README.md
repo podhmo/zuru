@@ -44,4 +44,4 @@ Expected process exit status is 1, and the error kind is `command`.
 
 ## Side effects
 
-No files are written. `go version`, `printf`, and `sh` must be available.
+Apart from zuru's run record, no files are written. `go version`, `printf`, and `sh` must be available.
