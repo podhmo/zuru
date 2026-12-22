@@ -79,5 +79,4 @@ mean total tokens は成功 episode だけでなく失敗 episode も含める�
 
 ## 残っていること
 
-- rerun-failed selection の専用 case を追加する
 - 実際の agent adapter を実装し、provider token usage と context injection bytes をこの schema で出す
