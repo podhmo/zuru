@@ -973,7 +973,8 @@ Execution model:
   --rerun-failed reruns outermost failed task invocations from a stored run as explicit tasks
   rerun-failed restores typed args and the recorded file set unless -f is explicit; dependency state is not restored
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
-  zuru help events prints the canonical event JSON Schema as JSON\n  zuru list is static discovery; zuru run is the execution check
+  zuru help events prints the canonical event JSON Schema as JSON
+  zuru list is static discovery; zuru run is the execution check
   explicitly named files load even when build tags would exclude them
   Taskfiles are trusted code; zuru is not an untrusted-script sandbox
 

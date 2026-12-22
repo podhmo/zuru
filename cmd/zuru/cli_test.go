@@ -257,6 +257,9 @@ func TestLongHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 	if strings.HasPrefix(text, "{") || strings.Contains(text, `"type":"help"`) {
 		t.Fatalf("help should be plain text, got:\n%s", text)
 	}
+	if strings.Contains(text, `as JSON\n  zuru list`) {
+		t.Fatalf("help contains a literal newline escape:\n%s", text)
+	}
 	for _, want := range []string{
 		"stdin and explicit env are stored only as digests",
 		"non-rewindable streaming stdin is a strict replay error",
