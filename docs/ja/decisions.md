@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: zuru show filtering contract
+
+**決定:** `zuru show` は run record を読む query command であり、新しい run、run record、diagnostic log を作らない。default JSONL output は stored event の元の行を順序通りに返す。`--task X` は task name が一致したすべての invocation span と descendant span を選び、`--failed` は `run.end.failure_digest` にある失敗 span と descendant span を選ぶ。filter 指定時は global な `run.start` / `run.end` / `error` event を合成せず、matching span と descendant output だけを返す。selector 省略時は `last` とし、`.zuru/runs` 内の最新 modification time の record を選ぶ。`--format text` では同じ選択結果を lossy rendering する。query/usage failure は standalone な `error` event を返し、`run.start` / `run.end` envelope を作らない。
+
+**理由:** issue #69 の primary consumer は agent であり、失敗調査時に無関係な task output や成功 span を context に入れないことが目的である。stored event の raw line を返せば query が event schema を変更せず、record を canonical source として保てる。filter 済み output は新しい実行の event stream ではないため、terminal `run.end` を偽造しない。`run.end.failure_digest` は query entrypoint でもあるため、失敗 span を stream 末尾まで再走査しなくても復元できる。
+
+**影響:** filter 済み JSONL は seq が飛び、global envelope event を持たない projection である。complete event stream が必要な machine consumer は filter なしの `zuru show` を使う。`--failed` は失敗 task の descendant context を含むため、失敗 command の stderr だけでなく、その task に属する関連出力も返る。run record がない場合や record が壊れている場合は query error になる。diagnostic log は query source にしない。
+
+**証拠:** [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)、[`TestShowOutputsStoredRun`](../../cmd/zuru/main_test.go)、[`TestShowFailedSelectsFailureSpans`](../../cmd/zuru/main_test.go)、[`TestShowTaskFiltersSelectedTask`](../../cmd/zuru/main_test.go)、[`TestShowFailedOnSuccessfulRunOutputsNothing`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-22: persistent run records
 
 **決定:** `zuru run` は option parsing に成功した invocation の full JSONL event stream を Taskfile directory 配下の `.zuru/runs/<run_id>.jsonl` に保存する。stdout format が JSONL、text、quiet のいずれでも同じ record を streaming mirror し、成功時にも残す。terminal `run.end` event の `run_record_path` に absolute path を入れ、write failure では `run_record_incomplete:true` を入れて、他の failure がなければ exit status 3 にする。`.zuru/runs/.gitignore` を自動作成し、default では git に入らないようにする。directory/file は owner-only permission で作る。`list`、help、version、doctor、init、CLI usage error は record を作らない。diagnostic log は引き続き failure-focused な temporary artifact であり、persistent run record とは分ける。

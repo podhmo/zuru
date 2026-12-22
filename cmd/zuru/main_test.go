@@ -786,6 +786,166 @@ func Default() {}
 	}
 }
 
+func TestShowOutputsStoredRun(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default logs one line.
+func Default() { task.Log("stored") }
+`,
+	})
+	code, runEvents := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("run exit code = %d", code)
+	}
+	code, shown := runCLI(t, "show", "-f", filepath.Join(dir, "Taskfile.go"), "last")
+	if code != 0 {
+		t.Fatalf("show exit code = %d: %#v", code, shown)
+	}
+	if len(shown) != len(runEvents) {
+		t.Fatalf("shown event count = %d, run event count = %d", len(shown), len(runEvents))
+	}
+	for i := range runEvents {
+		if shown[i].Type != runEvents[i].Type || shown[i].Seq != runEvents[i].Seq || shown[i].RunID != runEvents[i].RunID {
+			t.Fatalf("shown event %d mismatch: shown=%#v run=%#v", i, shown[i], runEvents[i])
+		}
+	}
+}
+
+func TestShowRejectsCorruptRunRecordBeforeOutput(t *testing.T) {
+	for _, formatArgs := range [][]string{{}, {"--format", "text"}} {
+		t.Run(strings.Join(append([]string{"format"}, formatArgs...), "_"), func(t *testing.T) {
+			dir := t.TempDir()
+			recordDir := filepath.Join(dir, ".zuru", "runs")
+			if err := os.MkdirAll(recordDir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			contents := "{\"type\":\"run.start\",\"data\":{}}\nnot-json\n"
+			if err := os.WriteFile(filepath.Join(recordDir, "broken.jsonl"), []byte(contents), 0644); err != nil {
+				t.Fatal(err)
+			}
+			args := append([]string{"show", "-f", filepath.Join(dir, "Taskfile.go"), "broken"}, formatArgs...)
+			code, output := runCLIOutput(t, args...)
+			if code != 1 {
+				t.Fatalf("show exit code = %d, want 1, output=%q", code, output)
+			}
+			if strings.Contains(output, "run.start") {
+				t.Fatalf("show emitted events before rejecting corrupt input: %q", output)
+			}
+		})
+	}
+}
+
+func TestShowFailedSelectsFailureSpans(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Fail fails after writing stderr.
+func Fail() error { return task.Run("sh", "-c", "printf 'err1\\nerr2\\n' >&2; exit 7") }
+`,
+	})
+	code, _ := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
+	if code != 1 {
+		t.Fatalf("run exit code = %d, want 1", code)
+	}
+	code, shown := runCLI(t, "show", "-f", filepath.Join(dir, "Taskfile.go"), "last", "--failed")
+	if code != 0 {
+		t.Fatalf("show exit code = %d: %#v", code, shown)
+	}
+	if len(eventsOfType(shown, "task.start")) != 1 || len(eventsOfType(shown, "task.end")) != 1 || len(eventsOfType(shown, "cmd.end")) != 1 {
+		t.Fatalf("failed show lifecycle mismatch: %#v", shown)
+	}
+	stderr := eventsOfType(shown, "cmd.stderr")
+	if len(stderr) != 2 || stderr[0].Data["text"] != "err1" || stderr[1].Data["text"] != "err2" {
+		t.Fatalf("failed show stderr mismatch: %#v", stderr)
+	}
+	if len(eventsOfType(shown, "run.start")) != 0 || len(eventsOfType(shown, "run.end")) != 0 || len(eventsOfType(shown, "error")) != 0 {
+		t.Fatalf("failed show should contain only failure spans and related output: %#v", shown)
+	}
+}
+
+func TestShowTaskFiltersSelectedTask(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// A logs A.
+func A() { task.Log("a") }
+
+// B logs B.
+func B() { task.Log("b") }
+`,
+	})
+	code, runEvents := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "A", "B")
+	if code != 0 {
+		t.Fatalf("run exit code = %d", code)
+	}
+	runID := runEvents[0].RunID
+	code, shown := runCLI(t, "show", "-f", filepath.Join(dir, "Taskfile.go"), runID, "--task", "A")
+	if code != 0 {
+		t.Fatalf("show exit code = %d: %#v", code, shown)
+	}
+	logs := eventsOfType(shown, "log")
+	if len(logs) != 1 || logs[0].Data["message"] != "a" {
+		t.Fatalf("task-filtered logs mismatch: %#v", logs)
+	}
+	for _, ev := range shown {
+		if ev.Task != "" && ev.Task != "A" {
+			t.Fatalf("task-filtered output contains unrelated task event: %#v", ev)
+		}
+	}
+}
+
+func TestShowUsageErrorDoesNotStartRunEnvelope(t *testing.T) {
+	for _, args := range [][]string{
+		{"show", "--task"},
+		{"show", "--format", "yaml"},
+		{"--format", "yaml", "show"},
+	} {
+		code, events := runCLI(t, args...)
+		if code != 2 {
+			t.Fatalf("show usage exit code = %d, want 2, args=%v", code, args)
+		}
+		if len(events) != 1 || events[0].Type != "error" || events[0].Data["error"].(map[string]any)["kind"] != "usage" {
+			t.Fatalf("show usage error mismatch for %v: %#v", args, events)
+		}
+	}
+}
+
+func TestShowFailedOnSuccessfulRunOutputsNothing(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default succeeds.
+func Default() {}
+`,
+	})
+	code, _ := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("run exit code = %d", code)
+	}
+	code, output := runCLIOutput(t, "show", "-f", filepath.Join(dir, "Taskfile.go"), "last", "--failed")
+	if code != 0 {
+		t.Fatalf("show exit code = %d, output=%q", code, output)
+	}
+	if output != "" {
+		t.Fatalf("failed show on successful run wrote output: %q", output)
+	}
+}
+
 func TestQuietRunSuppressesSuccessfulOutput(t *testing.T) {
 	logDir := useDiagnosticLogDir(t)
 	dir := writeFixture(t, map[string]string{
@@ -2935,6 +3095,8 @@ func TestLongHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"diagnostic_log_incomplete",
 		"zuru run stores the full JSONL event stream in .zuru/runs/<run_id>.jsonl",
 		"run records persist after successful runs and may contain command/script output verbatim",
+		"zuru show reads a stored run record and writes selected original events",
+		"with --task or --failed, show output is limited to matching spans",
 		"zuru list is static discovery; zuru run is the execution check",
 		"Taskfiles are trusted code",
 		"[]string parameters require --task-json",
