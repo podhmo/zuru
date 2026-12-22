@@ -8,6 +8,7 @@
 - [x] **agent evaluation harnessの`-work`再利用をfreshにする** — 同じ`-work`で再実行するとcase workspaceを削除せずoverlayだけするため、rerun-failed casesでは前回stateが残り初期失敗を再現できない。workspaceを再作成するか、既存workspaceでは明示的にerrorにする。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
 - [x] **design.mdのrun record retention文を修正する** — `対象外とする v0.1.0 の retention` と文が接続し、句点が欠けている。retention policyの責務が分かる最小修正を入れる。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
 - [ ] **E1 provider adapterでrun store measurementを実行する** — generic process adapter contract は実装済みだが、provider APIを使う concrete adapterと stdout-only/run-store の測定は未実行。provider reported token usageを返すadapterで3 episode measurementを行い、zuru-mcp-adoption と runtime contract の判断入力にする raw rowsを残す。証拠: [agent measurement protocol](docs/sketch/ja/2026-12-22-agent-evaluation-protocol.md)。
+- [ ] **active experiment modulesをvalidation workflowでtestする** — root の `go test ./...` は nested module を対象にしないため、agent-evaluation を含む experiments の compile/test が CI で保証されない。validation workflow に experiment module loop を追加するか、active experiment validation の対象範囲を `experiments/README.md` と揃える。
 
 ## Roadmap
 
