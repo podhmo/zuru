@@ -41,7 +41,7 @@ go build -o /tmp/zuru ./cmd/zuru
 
 各 case は `workspace/` を temporary directory に copy し、solution 検証時は `solution/` を上書き copy してから `case.json` の checks を実行する。command 中の `{zuru}` は測定対象 binary path に置き換わる。結果 JSON は case ごとの pass、check ごとの exit code、失敗 message を持つ。
 
-現時点では agent 実行 adapter と token 計測は入れていない。これは case/oracle の型を先に固定し、measurement protocol を別 PR で決めるためである。agent runner は同じ workspace preparation と oracle を使い、attempt ごとの成功・総 token・試行回数を記録する必要がある。
+現時点では agent 実行 adapter と token 計測は入れていない。measurement protocol は [E1 agent measurement protocol](2026-12-22-agent-evaluation-protocol.md) に固定した。agent runner は同じ workspace preparation と oracle を使い、attempt ごとの成功・総 token・試行回数を記録する必要がある。
 
 ## 検証
 
@@ -50,6 +50,5 @@ go build -o /tmp/zuru ./cmd/zuru
 
 ## 残っていること
 
-- measurement protocol に model、attempt limit、token accounting、pre/post run store 比較の固定方法を書く
 - rerun-failed selection の専用 case を追加する
 - 実際の agent adapter を選ぶ。adapter は agent vendor ではなく、prompt 受け取り・workspace 編集・token usage 出力の interface として定義する
