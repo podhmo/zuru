@@ -75,10 +75,11 @@ type chatTool struct {
 }
 
 type chatRequest struct {
-	Model      string        `json:"model"`
-	Messages   []chatMessage `json:"messages"`
-	Tools      []chatTool    `json:"tools,omitempty"`
-	ToolChoice string        `json:"tool_choice,omitempty"`
+	Model           string        `json:"model"`
+	Messages        []chatMessage `json:"messages"`
+	ReasoningEffort string        `json:"reasoning_effort,omitempty"`
+	Tools           []chatTool    `json:"tools,omitempty"`
+	ToolChoice      string        `json:"tool_choice,omitempty"`
 }
 
 type chatResponse struct {
@@ -139,11 +140,12 @@ func newUsageTotals() usageTotals {
 }
 
 type adapterConfig struct {
-	apiKey        string
-	baseURL       string
-	maxSteps      int
-	maxRetries    int
-	toolOutputMax int
+	apiKey          string
+	baseURL         string
+	maxSteps        int
+	maxRetries      int
+	toolOutputMax   int
+	reasoningEffort string
 }
 
 type adapter struct {
@@ -186,13 +188,15 @@ func run() error {
 	maxSteps := envInt("E1_AGENT_MAX_STEPS", defaultMaxSteps)
 	maxRetries := envInt("E1_AGENT_MAX_RETRIES", defaultMaxRetries)
 	toolOutputMax := envInt("E1_TOOL_OUTPUT_BYTES", defaultToolOutputMax)
+	reasoningEffort := os.Getenv("E1_REASONING_EFFORT")
 	a := &adapter{
 		config: adapterConfig{
-			apiKey:        apiKey,
-			baseURL:       strings.TrimRight(baseURL, "/"),
-			maxSteps:      maxSteps,
-			maxRetries:    maxRetries,
-			toolOutputMax: toolOutputMax,
+			apiKey:          apiKey,
+			baseURL:         strings.TrimRight(baseURL, "/"),
+			maxSteps:        maxSteps,
+			maxRetries:      maxRetries,
+			toolOutputMax:   toolOutputMax,
+			reasoningEffort: reasoningEffort,
 		},
 		client: &http.Client{Timeout: 2 * time.Minute},
 	}
@@ -300,10 +304,11 @@ func attemptPrompt(req attemptRequest, workspace string) string {
 
 func (a *adapter) chat(ctx context.Context, model string, messages []chatMessage) (chatResponse, error) {
 	requestBody, err := json.Marshal(chatRequest{
-		Model:      model,
-		Messages:   messages,
-		Tools:      toolDefinitions(),
-		ToolChoice: "auto",
+		Model:           model,
+		Messages:        messages,
+		ReasoningEffort: a.config.reasoningEffort,
+		Tools:           toolDefinitions(),
+		ToolChoice:      "auto",
 	})
 	if err != nil {
 		return chatResponse{}, err
