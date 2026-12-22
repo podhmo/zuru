@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	zuruevents "github.com/podhmo/zuru/internal/events"
+	jsonschema "github.com/santhosh-tekuri/jsonschema/v6"
 )
 
 type testEvent struct {
@@ -25,8 +26,44 @@ type testEvent struct {
 	RunID        string         `json:"run_id"`
 }
 
+var compiledEventSchema struct {
+	once   sync.Once
+	schema *jsonschema.Schema
+	err    error
+}
+
+func validateEventsAgainstSchema(t *testing.T, output []byte) {
+	t.Helper()
+	compiledEventSchema.once.Do(func() {
+		compiler := jsonschema.NewCompiler()
+		compiler.AssertFormat()
+		id := zuruevents.SchemaDocument()["$id"].(string)
+		if err := compiler.AddResource(id, zuruevents.SchemaDocument()); err != nil {
+			compiledEventSchema.err = err
+			return
+		}
+		compiledEventSchema.schema, compiledEventSchema.err = compiler.Compile(id)
+	})
+	if compiledEventSchema.err != nil {
+		t.Fatal(compiledEventSchema.err)
+	}
+	for line := range bytes.SplitSeq(bytes.TrimSpace(output), []byte("\n")) {
+		if len(line) == 0 {
+			continue
+		}
+		value, err := jsonschema.UnmarshalJSON(bytes.NewReader(line))
+		if err != nil {
+			t.Fatalf("decode event: %v: %s", err, line)
+		}
+		if err := compiledEventSchema.schema.Validate(value); err != nil {
+			t.Fatalf("event does not match schema: %v\nevent: %s", err, line)
+		}
+	}
+}
+
 func decodeEvents(t *testing.T, b []byte) []testEvent {
 	t.Helper()
+	validateEventsAgainstSchema(t, b)
 	var out []testEvent
 	for line := range bytes.SplitSeq(bytes.TrimSpace(b), []byte("\n")) {
 		if len(line) == 0 {
