@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -33,10 +34,12 @@ type check struct {
 }
 
 type checkResult struct {
-	Name    string `json:"name"`
-	Pass    bool   `json:"pass"`
-	Exit    int    `json:"exit"`
-	Message string `json:"message,omitempty"`
+	Name       string `json:"name"`
+	Pass       bool   `json:"pass"`
+	Exit       int    `json:"exit"`
+	Message    string `json:"message,omitempty"`
+	Output     string `json:"-"`
+	StartError string `json:"-"`
 }
 
 type caseResult struct {
@@ -140,10 +143,10 @@ func runCheck(zuruBin, workspace string, chk check) checkResult {
 		if errors.As(err, &exitErr) {
 			exit = exitErr.ExitCode()
 		} else {
-			return checkResult{Name: chk.Name, Message: err.Error()}
+			return checkResult{Name: chk.Name, Message: err.Error(), StartError: err.Error()}
 		}
 	}
-	res := checkResult{Name: chk.Name, Exit: exit, Pass: true}
+	res := checkResult{Name: chk.Name, Exit: exit, Pass: true, Output: out.String()}
 	if exit != chk.Exit {
 		res.Pass = false
 		res.Message = fmt.Sprintf("exit=%d want=%d output=%s", exit, chk.Exit, out.String())
@@ -215,12 +218,18 @@ func validateSolutions(zuruBin string, cases []evalCase, parent string) []caseRe
 }
 
 func main() {
-	var zuruBin, casesDir, only, outPath, workDir string
+	var zuruBin, casesDir, only, outPath, workDir, agentCommand, condition, model, adapterRevision string
+	var episodes int
 	flag.StringVar(&zuruBin, "zuru", "", "zuru binary path")
 	flag.StringVar(&casesDir, "cases", "cases", "case directory")
 	flag.StringVar(&only, "case", "", "optional case id")
 	flag.StringVar(&outPath, "out", "", "write JSON results to path")
 	flag.StringVar(&workDir, "work", "", "keep workspaces under path instead of a temporary directory")
+	flag.StringVar(&agentCommand, "agent", "", "run agent measurement with adapter command")
+	flag.StringVar(&condition, "condition", "run-store", "measurement condition name")
+	flag.StringVar(&model, "model", "", "model label recorded in agent measurement rows")
+	flag.IntVar(&episodes, "episodes", 3, "episodes per case in agent measurement")
+	flag.StringVar(&adapterRevision, "adapter-revision", "", "adapter revision recorded in agent measurement rows")
 	flag.Parse()
 	if zuruBin == "" {
 		fmt.Fprintln(os.Stderr, "-zuru is required")
@@ -263,11 +272,43 @@ func main() {
 		os.Exit(2)
 	}
 	defer cleanup()
-	results := validateSolutions(zuruBin, cases, workDir)
+	var results any
 	failed := false
-	for _, result := range results {
-		if !result.Pass {
-			failed = true
+	if agentCommand != "" {
+		if model == "" {
+			fmt.Fprintln(os.Stderr, "-model is required with -agent")
+			os.Exit(2)
+		}
+		if condition == "" {
+			fmt.Fprintln(os.Stderr, "-condition must not be empty")
+			os.Exit(2)
+		}
+		if episodes < 1 {
+			fmt.Fprintln(os.Stderr, "-episodes must be positive")
+			os.Exit(2)
+		}
+		config := agentEvaluationConfig{
+			Condition:       condition,
+			Model:           model,
+			Episodes:        episodes,
+			AdapterRevision: adapterRevision,
+			ZuruRevision:    detectZuruRevision(zuruBin),
+			CaseSetRevision: detectCaseSetRevision(casesDir),
+		}
+		rows := evaluateAgentEpisodes(context.Background(), processAgentAdapter{command: agentCommand}, zuruBin, cases, workDir, config)
+		results = rows
+		for _, row := range rows {
+			if !row.Success {
+				failed = true
+			}
+		}
+	} else {
+		rows := validateSolutions(zuruBin, cases, workDir)
+		results = rows
+		for _, result := range rows {
+			if !result.Pass {
+				failed = true
+			}
 		}
 	}
 	encoded, err := json.MarshalIndent(results, "", "  ")
