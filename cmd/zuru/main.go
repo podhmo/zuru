@@ -273,7 +273,7 @@ func (c *failureDigestCollector) digest() failureDigestResult {
 		if len(out) != 0 {
 			entryBytes++ // JSON comma.
 		}
-		if len(out) != 0 && total+entryBytes > failureDigestMaxBytes {
+		if total+entryBytes > failureDigestMaxBytes {
 			omitted = len(entries) - i
 			break
 		}
@@ -815,7 +815,7 @@ func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status st
 		"task_info_count":    taskInfoCount,
 		"command_count":      commandCount,
 	}
-	if len(failureDigest.entries) != 0 {
+	if len(failureDigest.entries) != 0 || failureDigest.omittedEntries != 0 {
 		data["failure_digest"] = failureDigest.entries
 	}
 	if failureDigest.omittedEntries != 0 {

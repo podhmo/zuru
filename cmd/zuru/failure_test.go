@@ -170,6 +170,46 @@ func TestFailureDigestCollectorCapsSerializedDigestBytes(t *testing.T) {
 	}
 }
 
+func TestFailureDigestCollectorOmitsFirstEntryWhenItExceedsDigestBudget(t *testing.T) {
+	collector := newFailureDigestCollector()
+	line := strings.Repeat("\x00", failureDigestLineBytes)
+	for i := 0; i < failureDigestStderrLines; i++ {
+		eventLine, err := json.Marshal(map[string]any{
+			"type":    "cmd.stderr",
+			"span_id": "s1",
+			"data":    map[string]any{"text": line},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(eventLine, '\n'))
+	}
+	endLine, err := json.Marshal(map[string]any{
+		"type":    "cmd.end",
+		"span_id": "s1",
+		"data":    map[string]any{"status": "error"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	collector.observe(append(endLine, '\n'))
+
+	digest := collector.digest()
+	if len(digest.entries) != 0 {
+		t.Fatalf("digest entries = %d, want first oversized entry omitted", len(digest.entries))
+	}
+	if digest.omittedEntries != 1 {
+		t.Fatalf("omitted entries = %d, want 1", digest.omittedEntries)
+	}
+	encoded, err := json.Marshal(digest.entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(encoded) > failureDigestMaxBytes {
+		t.Fatalf("serialized failure digest bytes = %d, want at most %d", len(encoded), failureDigestMaxBytes)
+	}
+}
+
 func TestRunEndIncludesFailureDigestOmitted(t *testing.T) {
 	var buf bytes.Buffer
 	emitter := zuruevents.NewEmitter(&buf)
@@ -190,6 +230,17 @@ func TestRunEndIncludesFailureDigestOmitted(t *testing.T) {
 	end := eventsOfType(events, "run.end")[0]
 	if end.Data["failure_digest_omitted"] != float64(2) {
 		t.Fatalf("failure_digest_omitted mismatch: %#v", end.Data)
+	}
+
+	buf.Reset()
+	code = emitRunEndWithArtifacts(emitter, time.Now(), "error", 1, 1, 0, 0, failureDigestResult{entries: []map[string]any{}, omittedEntries: 1}, "", false, nil)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	end = decodeEvents(t, buf.Bytes())[0]
+	digestValue, ok := end.Data["failure_digest"].([]any)
+	if !ok || len(digestValue) != 0 {
+		t.Fatalf("all-omitted failure digest should be an empty array: %#v", end.Data)
 	}
 }
 
