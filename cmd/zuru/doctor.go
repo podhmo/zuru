@@ -3,11 +3,17 @@ package main
 import (
 	"context"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/podhmo/minigo"
 
 	zuruevents "github.com/podhmo/zuru/internal/events"
 )
@@ -17,6 +23,47 @@ type doctorCheck struct {
 	Status  string `json:"status"`
 	Message string `json:"message"`
 	Hint    string `json:"hint,omitempty"`
+}
+
+type runtimeImportScan struct {
+	hostBound        []string
+	sourceOnlyStdlib []string
+	sourceOrExternal []string
+}
+
+func scanRuntimeImports(file string) (runtimeImportScan, error) {
+	parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+	if err != nil {
+		return runtimeImportScan{}, err
+	}
+	engine := minigo.NewEngine(filepath.Dir(file))
+	scan := runtimeImportScan{}
+	seen := map[string]bool{}
+	for _, imp := range parsed.Imports {
+		path, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || seen[path] {
+			continue
+		}
+		seen[path] = true
+		if engine.BoundOf(path) != nil || path == "task" || path == "github.com/podhmo/zuru/task" {
+			scan.hostBound = append(scan.hostBound, path)
+			continue
+		}
+		if isStdlibImportPath(path) {
+			scan.sourceOnlyStdlib = append(scan.sourceOnlyStdlib, path)
+		} else {
+			scan.sourceOrExternal = append(scan.sourceOrExternal, path)
+		}
+	}
+	sort.Strings(scan.hostBound)
+	sort.Strings(scan.sourceOnlyStdlib)
+	sort.Strings(scan.sourceOrExternal)
+	return scan, nil
+}
+
+func isStdlibImportPath(path string) bool {
+	first, _, _ := strings.Cut(path, "/")
+	return !strings.Contains(first, ".")
 }
 
 func runDoctor(ctx context.Context, emitter *zuruevents.Emitter, file string) int {
@@ -63,10 +110,30 @@ func doctorInspect(ctx context.Context, file string) []doctorCheck {
 			Name:    "go_toolchain",
 			Status:  "warn",
 			Message: "go command not found",
-			Hint:    "install Go for editor support and Go tests; source-only stdlib imports need a readable GOROOT",
+			Hint:    "install Go for editor support, Go tests, and GOROOT discovery; host-bound-only zuru tasks can run without it",
 		})
 	} else {
 		checks = append(checks, doctorCheck{Name: "go_toolchain", Status: "ok", Message: "go command found at " + goPath})
+	}
+
+	if scan, err := scanRuntimeImports(file); err != nil {
+		checks = append(checks, doctorCheck{Name: "runtime_source_inputs", Status: "warn", Message: "cannot scan Taskfile imports", Hint: err.Error()})
+	} else if len(scan.sourceOnlyStdlib) == 0 && len(scan.sourceOrExternal) == 0 {
+		checks = append(checks, doctorCheck{Name: "runtime_source_inputs", Status: "ok", Message: "declared imports are host-bound", Hint: "zuru list/run supports this Taskfile without the go command"})
+	} else {
+		parts := []string{}
+		if len(scan.sourceOnlyStdlib) != 0 {
+			parts = append(parts, "source-only stdlib: "+strings.Join(scan.sourceOnlyStdlib, ", "))
+		}
+		if len(scan.sourceOrExternal) != 0 {
+			parts = append(parts, "module/local source: "+strings.Join(scan.sourceOrExternal, ", "))
+		}
+		checks = append(checks, doctorCheck{
+			Name:    "runtime_source_inputs",
+			Status:  "warn",
+			Message: "runtime may need source artifacts for imports (" + strings.Join(parts, "; ") + ")",
+			Hint:    "without Go, source-only stdlib imports need a readable GOROOT; external module source must be local or already in the module cache; zuru does not download modules",
+		})
 	}
 
 	modFile := findGoMod(filepath.Dir(file))

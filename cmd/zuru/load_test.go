@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,6 +186,86 @@ func Default() error {
 				t.Fatalf("%s has speculative host-internal load error: %#v", name, ev.Data)
 			}
 		}
+	}
+}
+
+func TestRunWithoutGoToolchainSourceOnlyImportFails(t *testing.T) {
+	const marker = "ZURU_TEST_RUN_WITHOUT_GO_SOURCE_ONLY"
+	if os.Getenv(marker) == "1" {
+		taskfile := os.Getenv(marker + "_TASKFILE")
+		outDir := os.Getenv(marker + "_OUT")
+		f, err := os.Create(filepath.Join(outDir, "run.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		code := runMain(context.Background(), []string{"run", "-f", taskfile}, f)
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(outDir, "code"), []byte(fmt.Sprint(code)), 0644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+
+	dir := t.TempDir()
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	src := `//go:build task
+
+package main
+
+import (
+    "io/fs"
+    "github.com/podhmo/zuru/task"
+)
+
+// Default uses a source-only stdlib package.
+func Default() error {
+    task.Log("valid", fs.ValidPath("x/y"))
+    return nil
+}
+`
+	if err := os.WriteFile(taskfile, []byte(src), 0644); err != nil {
+		t.Fatal(err)
+	}
+	emptyBin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(emptyBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRunWithoutGoToolchainSourceOnlyImportFails$")
+	cmd.Env = append(os.Environ(),
+		marker+"=1",
+		marker+"_TASKFILE="+taskfile,
+		marker+"_OUT="+dir,
+		"PATH="+emptyBin,
+		"GOROOT="+filepath.Join(dir, "missing-goroot"),
+	)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("helper process: %v\n%s", err, output)
+	}
+	codeBytes, err := os.ReadFile(filepath.Join(dir, "code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(codeBytes) != "1" {
+		t.Fatalf("source-only import exit code = %q, want 1", codeBytes)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "run.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	for _, want := range []string{"GOROOT could not be determined", "executable file not found"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("run output lacks %q:\n%s", want, text)
+		}
+	}
+	events := decodeEvents(t, b)
+	end := eventsOfType(events, "run.end")
+	if len(end) != 1 || end[0].Data["status"] != "error" {
+		t.Fatalf("run.end mismatch: %#v", events)
 	}
 }
 
