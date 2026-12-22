@@ -58,22 +58,17 @@ Useful event types:
 | `effect.start` / `effect.end` | selected filesystem/environment effects |
 | `error` | run-level error object |
 
-## Reading output as a human
+## Choose realtime stdout versus the stored record
 
-Use the built-in text renderer for interactive output:
+Use `--format text` only for human-oriented reading. It is a lossy presentation
+convenience, not a machine contract; agents should consume the default JSONL
+directly rather than scraping the rendered form. Exact output flags and command
+spelling live in `zuru help --long`.
 
-```sh
-zuru run --format text Build
-ZURU_REPORT_FORMAT=text zuru run Build
-```
-
-The renderer is a presentation convenience, not a machine contract. It omits
-envelope and span metadata. Agents should consume the default JSONL directly
-rather than scraping the rendered form. Every `zuru run` also stores the full
-JSONL event stream in `.zuru/runs/<run_id>.jsonl` under the Taskfile directory.
-JSONL, text, and quiet stdout are projections of that same record. Use
-`zuru show` for ad-hoc filtering instead of re-running a task or scraping text
-output:
+Every `zuru run` also stores the full JSONL event stream in
+`.zuru/runs/<run_id>.jsonl` under the Taskfile directory. JSONL, text, and
+quiet stdout are projections of that same record. Use `zuru show` for ad-hoc
+failure inspection instead of re-running a task or scraping text output:
 
 ```sh
 zuru show last --failed
@@ -81,25 +76,22 @@ zuru show last --task Build
 zuru list | jq -r 'select(.type=="task.info") | [.data.name,.data.doc] | @tsv'
 ```
 
-After fixing the underlying cause, rerun only the outermost failed task
-invocations from the previous stored run:
-
-```sh
-zuru run --rerun-failed last
-```
-
-This restores typed arguments from `task.start` events. It starts a fresh run
-rather than replaying dependency completion state, so dependencies needed by a
-selected task may run again.
+After fixing the underlying cause, `zuru run --rerun-failed last` reruns
+outermost failed task invocations from the previous stored run. It restores
+typed arguments and the recorded file set, but starts a fresh run rather than
+replaying dependency completion state. If preparation or successful siblings
+are non-idempotent, inspect the graph first and consider whether an explicit
+narrower task invocation is safer.
 
 `zuru run --quiet` / `-q` is the opt-in mode for side-effect-only execution:
-successful runs print nothing. In the default format, failures print `error`
-and terminal `run.end` events; text format renders the same failure summary as
-plain text and includes the run record path. Do not use quiet mode when
-consuming events in realtime; inspect the persistent run record afterward when
-a quiet run fails. Treat that record as sensitive because command/script output
-is stored verbatim. If the record could not be written completely, zuru reports
-an internal error and `run_record_incomplete`.
+successful runs print nothing. Do not use quiet mode when consuming events in
+realtime; inspect the persistent run record afterward when a quiet run fails.
+Treat that record as sensitive because command/script output is stored
+verbatim. Do not delete `.zuru/runs` as if it were a temporary cache: zuru
+does not automatically delete records, and they are inputs to `zuru show` and
+`--rerun-failed`. Apply the project's retention policy explicitly. If the
+record could not be written completely, zuru reports an internal error and
+`run_record_incomplete`.
 
 ## stderr is not part of the JSONL contract
 
@@ -163,7 +155,7 @@ for record/replay.
 
 | Symptom | Likely cause | Next action |
 | --- | --- | --- |
-| `unknown command X` | typo or unsupported command name | run `zuru --help` and compare the command inventory |
+| `unknown command X` | typo or unsupported command name | run `zuru help` and compare the command inventory |
 | `no task "X"` | invalid task shape, wrong file set, or typo | compare with `zuru list` and task shape rules |
 | task appears in `list` but runtime says undefined helper | helper is in an unloaded sibling file | pass repeated `-f` |
 | editor cannot resolve `github.com/podhmo/zuru/task` | module does not require zuru | run `zuru doctor`; add module dependency |
