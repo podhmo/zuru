@@ -91,15 +91,16 @@ type FailureDigestEntry struct {
 }
 
 type RunEndData struct {
-	Status              string               `json:"status"`
-	ExitCode            int                  `json:"exit_code"`
-	DurationMS          int64                `json:"duration_ms"`
-	TaskStartedCount    int                  `json:"task_started_count"`
-	TaskInfoCount       int                  `json:"task_info_count"`
-	CommandCount        int                  `json:"command_count"`
-	FailureDigest       []FailureDigestEntry `json:"failure_digest,omitempty"`
-	RunRecordPath       string               `json:"run_record_path,omitempty"`
-	RunRecordIncomplete bool                 `json:"run_record_incomplete,omitempty"`
+	Status               string               `json:"status"`
+	ExitCode             int                  `json:"exit_code"`
+	DurationMS           int64                `json:"duration_ms"`
+	TaskStartedCount     int                  `json:"task_started_count"`
+	TaskInfoCount        int                  `json:"task_info_count"`
+	CommandCount         int                  `json:"command_count"`
+	FailureDigest        []FailureDigestEntry `json:"failure_digest,omitempty"`
+	FailureDigestOmitted int                  `json:"failure_digest_omitted,omitempty"`
+	RunRecordPath        string               `json:"run_record_path,omitempty"`
+	RunRecordIncomplete  bool                 `json:"run_record_incomplete,omitempty"`
 }
 
 type ErrorEventData struct {

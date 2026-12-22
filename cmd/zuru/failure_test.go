@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
+
+	zuruevents "github.com/podhmo/zuru/internal/events"
 )
 
 func TestTaskErrorProducesStructuredError(t *testing.T) {
@@ -109,6 +113,83 @@ func TestFailureDigestCollectorPropagatesStderrToAncestorTasks(t *testing.T) {
 	}
 	if !strings.Contains(string(encoded), `"stderr_tail":[]`) {
 		t.Fatalf("empty stderr tail should encode as an array: %s", encoded)
+	}
+}
+
+func TestFailureDigestLineTruncationIsByteBoundedAndUTF8Safe(t *testing.T) {
+	longASCII := strings.Repeat("a", failureDigestLineBytes+100)
+	truncated := truncateFailureDigestLine(longASCII)
+	if !strings.HasSuffix(truncated, failureDigestTruncationMark) {
+		t.Fatalf("truncated line lacks marker: %q", truncated[len(truncated)-32:])
+	}
+	if got := len(strings.TrimSuffix(truncated, failureDigestTruncationMark)); got != failureDigestLineBytes {
+		t.Fatalf("ASCII truncated payload bytes = %d, want %d", got, failureDigestLineBytes)
+	}
+
+	multibyte := strings.Repeat("a", failureDigestLineBytes-1) + "é" + strings.Repeat("b", 100)
+	truncated = truncateFailureDigestLine(multibyte)
+	payload := strings.TrimSuffix(truncated, failureDigestTruncationMark)
+	if !utf8.ValidString(payload) {
+		t.Fatalf("truncated payload is invalid UTF-8: %q", payload[len(payload)-16:])
+	}
+	if len(payload) >= failureDigestLineBytes {
+		t.Fatalf("multibyte truncated payload bytes = %d, want less than %d", len(payload), failureDigestLineBytes)
+	}
+}
+
+func TestFailureDigestCollectorCapsSerializedDigestBytes(t *testing.T) {
+	collector := newFailureDigestCollector()
+	const failureCount = 300
+	for i := 0; i < failureCount; i++ {
+		spanID := "s" + strconv.Itoa(i+1)
+		line, err := json.Marshal(map[string]any{
+			"type":    "task.end",
+			"span_id": spanID,
+			"task":    "Fail",
+			"data":    map[string]any{"status": "error"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+
+	digest := collector.digest()
+	if len(digest.entries) == 0 || len(digest.entries) >= failureCount {
+		t.Fatalf("digest entry count = %d, want a positive truncated count below %d", len(digest.entries), failureCount)
+	}
+	if digest.omittedEntries != failureCount-len(digest.entries) {
+		t.Fatalf("omitted entries = %d, want %d", digest.omittedEntries, failureCount-len(digest.entries))
+	}
+	encoded, err := json.Marshal(digest.entries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(encoded) > failureDigestMaxBytes {
+		t.Fatalf("serialized failure digest bytes = %d, want at most %d", len(encoded), failureDigestMaxBytes)
+	}
+}
+
+func TestRunEndIncludesFailureDigestOmitted(t *testing.T) {
+	var buf bytes.Buffer
+	emitter := zuruevents.NewEmitter(&buf)
+	digest := failureDigestResult{
+		entries: []map[string]any{{
+			"type":        "task",
+			"span_id":     "s1",
+			"task":        "Fail",
+			"stderr_tail": []string{},
+		}},
+		omittedEntries: 2,
+	}
+	code := emitRunEndWithArtifacts(emitter, time.Now(), "error", 1, 1, 0, 0, digest, "", false, nil)
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	events := decodeEvents(t, buf.Bytes())
+	end := eventsOfType(events, "run.end")[0]
+	if end.Data["failure_digest_omitted"] != float64(2) {
+		t.Fatalf("failure_digest_omitted mismatch: %#v", end.Data)
 	}
 }
 
