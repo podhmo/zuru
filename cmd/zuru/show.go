@@ -25,9 +25,10 @@ type failureDigestEntryMeta struct {
 }
 
 type storedEventMetaData struct {
-	Name          string                    `json:"name"`
-	Status        string                    `json:"status"`
-	FailureDigest *[]failureDigestEntryMeta `json:"failure_digest"`
+	Name                 string                    `json:"name"`
+	Status               string                    `json:"status"`
+	FailureDigest        *[]failureDigestEntryMeta `json:"failure_digest"`
+	FailureDigestOmitted int                       `json:"failure_digest_omitted"`
 }
 
 type storedEventMeta struct {
@@ -133,6 +134,7 @@ func scanShowSelection(path, taskFilter string, hasTaskFilter, failedOnly bool) 
 	digestFailureRoots := map[string]bool{}
 	fallbackFailureRoots := map[string]bool{}
 	foundDigest := false
+	digestOmitted := false
 	err := readStoredEventLines(path, func(line []byte, lineNumber int) error {
 		var ev storedEventMeta
 		if err := json.Unmarshal(line, &ev); err != nil {
@@ -147,6 +149,7 @@ func scanShowSelection(path, taskFilter string, hasTaskFilter, failedOnly bool) 
 		if failedOnly {
 			if ev.Type == "run.end" && ev.Data.FailureDigest != nil {
 				foundDigest = true
+				digestOmitted = ev.Data.FailureDigestOmitted != 0
 				for _, entry := range *ev.Data.FailureDigest {
 					if entry.SpanID != "" {
 						digestFailureRoots[entry.SpanID] = true
@@ -167,7 +170,7 @@ func scanShowSelection(path, taskFilter string, hasTaskFilter, failedOnly bool) 
 	}
 	if failedOnly {
 		failureRoots := fallbackFailureRoots
-		if foundDigest {
+		if foundDigest && !digestOmitted {
 			failureRoots = digestFailureRoots
 		}
 		selection.failedSpans = expandSpanSelection(parentBySpan, failureRoots)

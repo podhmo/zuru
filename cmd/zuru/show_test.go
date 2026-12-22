@@ -1,7 +1,9 @@
 package main
 
 import (
+	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -64,6 +66,50 @@ func Fail() error { return task.Run("sh", "-c", "printf 'err1\\nerr2\\n' >&2; ex
 	}
 	if len(eventsOfType(shown, "run.start")) != 0 || len(eventsOfType(shown, "run.end")) != 0 || len(eventsOfType(shown, "error")) != 0 {
 		t.Fatalf("failed show should contain only failure spans and related output: %#v", shown)
+	}
+}
+
+func TestShowFailedUsesStoredFailuresWhenDigestOmitsEntries(t *testing.T) {
+	const failureCount = 48
+	var taskfile strings.Builder
+	taskfile.WriteString(`//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default runs many failing dependencies.
+func Default() error {
+	task.Deps(
+`)
+	for i := 0; i < failureCount; i++ {
+		fmt.Fprintf(&taskfile, "\t\tFail%02d,\n", i)
+	}
+	taskfile.WriteString("\t)\n\treturn nil\n}\n")
+	for i := 0; i < failureCount; i++ {
+		fmt.Fprintf(&taskfile, `
+// Fail%02d fails after writing stderr.
+func Fail%02d() error { return task.Sh("printf 'failure %02d detail\\n' >&2; exit 7") }
+`, i, i, i)
+	}
+	dir := writeFixture(t, map[string]string{"Taskfile.go": taskfile.String()})
+	code, runEvents := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 1 {
+		t.Fatalf("run exit code = %d, want 1", code)
+	}
+	runEnd := eventsOfType(runEvents, "run.end")[0]
+	omitted, _ := runEnd.Data["failure_digest_omitted"].(float64)
+	if omitted == 0 {
+		t.Fatalf("test fixture did not omit digest entries: %#v", runEnd.Data)
+	}
+
+	code, shown := runCLI(t, "show", "-f", filepath.Join(dir, "Taskfile.go"), "last", "--failed")
+	if code != 0 {
+		t.Fatalf("show exit code = %d: %#v", code, shown)
+	}
+	stderr := eventsOfType(shown, "cmd.stderr")
+	if len(stderr) != failureCount {
+		t.Fatalf("failed show stderr count = %d, want %d: %#v", len(stderr), failureCount, stderr)
 	}
 }
 
