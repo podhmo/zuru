@@ -108,6 +108,9 @@ func copyDir(src, dst string) error {
 
 func prepareWorkspace(c evalCase, parent string) (string, error) {
 	workspace := filepath.Join(parent, c.ID)
+	if err := os.RemoveAll(workspace); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(workspace, 0755); err != nil {
 		return "", err
 	}
