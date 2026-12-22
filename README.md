@@ -100,6 +100,21 @@ go doc github.com/podhmo/zuru/task
 
 For editors and `go doc` to resolve types, the Go module containing the Taskfile must require `github.com/podhmo/zuru`. `zuru doctor` diagnoses the module, build tag, and dependency state.
 
+## Development
+
+This repository dogfoods zuru through its root `Taskfile.go`. While zuru is still built from source, invoke it through `go run`:
+
+```sh
+go run ./cmd/zuru list
+go run ./cmd/zuru run          # Test, Experiments, and Examples
+go run ./cmd/zuru run Test
+go run ./cmd/zuru run Examples
+go run ./cmd/zuru run Experiments
+go run ./cmd/zuru run Release:v0.0.0-dev
+```
+
+`Test` runs the root Go tests, `Experiments` compiles every experiment module, and `Examples` regenerates and validates the examples site. `Release` runs validation and writes a current-platform binary to `dist/zuru`; distribution and linking policy are separate open questions.
+
 ## Documents
 
 - [examples](examples/) — executable demos for core Taskfile and JSONL event features
