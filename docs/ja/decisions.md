@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: runtime Go toolchain contract review gate
+
+**決定:** 現在の supported runtime scope は partial bare-binary runtime とする。task API、host-bound stdlib package、local module source、local replace、populated module cache を使う Taskfile は `go` command なしで解釈できる。source-only stdlib package は readable な GOROOT、external module source は local source または populated module cache を必要とし、zuru は module download を行わない。`zuru doctor` では Go command 不在を runtime error ではなく tooling warning として扱い、Taskfile の direct import を host-bound / source-only stdlib / module-local source に分けて runtime source artifact の必要性を診断する。Go 非依存化を source-only stdlib へ拡大するかどうかは、v0.1.0 release artifact を作るまでに決める。判断入力は E2 の embedded payload cost、embedded resolver implementation cost、対象 package policy、E1 で観測する agent 利用上の必要性とし、release artifact の static linking 要否とは独立に決める。
+
+**理由:** host-bound-only Taskfile はすでに Go command なしで動き、これを unsupported とすると実装と contract が矛盾する。一方、任意の source-only stdlib を binary に埋め込むと `net/http` のような package では数 MB 級の cost になるため、全範囲の Go 非依存化を実装コストなしに約束できない。runtime source artifact の要件と libc/dynamic loader の要件は別の境界なので、配布 linking policy と混ぜると診断も release 検査も曖昧になる。
+
+**影響:** Go command 不在でも host-bound-only task の成功は contract test で保証し、source-only stdlib import は explicit な load failure にする。`zuru doctor` の Go 不在は `warn` のままとし、error にしない。embedded stdlib や full self-contained interpreter distribution を採用しない限り、source-only stdlib を使う Taskfile の Go-less 実行は supported scope に入らない。
+
+**証拠:** [bare binary exploration run2](../sketch/ja/2026-12-20-bare-binary-exploration-run2.md)、[embedded stdlib 見積もり](../sketch/ja/2026-12-22-embedded-stdlib-estimate.md)、[`TestRunWithoutGoToolchain`](../../cmd/zuru/load_test.go)、[`TestRunWithoutGoToolchainSourceOnlyImportFails`](../../cmd/zuru/load_test.go)
+
 ## 2026-12-22: failure digest size boundary
 
 **決定:** `run.end.failure_digest` は complete failure log ではなく terminal summary とし、`stderr_tail` の1行 payload を最大512 bytes、serialized digest array を最大8192 bytesに制限する。行の切り詰めは UTF-8 boundary を壊さず `… [truncated]` を付ける。entry が digest byte budget に収まらない場合は完了順の先頭から残し、省略数を `failure_digest_omitted` に入れる。省略後の詳細調査は full run record / `zuru show` に委譲する。

@@ -144,7 +144,7 @@ zuru は example の `LoadDirScope` ベースの sibling 自動取り込みを�
 
 `list` も `run` も同じ file set を使う。`list` は minigo で実行せず file set を parse して task shape を抽出し、`run` は同じ file set を minigo に渡す。
 
-runtime が Go toolchain なしで動くことは supported contract にしない。少なくとも source-only stdlib package は readable な GOROOT、external module source は local source または populated module cache を必要とし、zuru は module download を行わない。`go` command は GOROOT/GOMODCACHE discovery の hint と editor/type-check support のための integration とする。editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。`//go:build task` 付き file は通常の `go test` / `go build` / gopls diagnostics から外れるため、whole-package check には `-tags task` または `GOFLAGS=-tags=task` を使う。root Taskfile は application package と namespace を共有し、helper name collision は `-tags task` の type-check で見える。editor support の導線は `zuru init` / `zuru doctor` が担う。
+runtime の短期 supported contract は partial bare-binary runtime とする。task API と host-bound package だけを使う Taskfile は `go` command なしで `zuru list` / `zuru run` を実行できる。一方、source-only stdlib package は readable な GOROOT、external module source は local source または populated module cache を必要とし、zuru は module download を行わない。`go` command は GOROOT/GOMODCACHE discovery の hint と editor/type-check support のための optional integration とする。editor / gopls / `go doc` で型解決するには Taskfile 側 module が `github.com/podhmo/zuru` を require している必要がある。`//go:build task` 付き file は通常の `go test` / `go build` / gopls diagnostics から外れるため、whole-package check には `-tags task` または `GOFLAGS=-tags=task` を使う。root Taskfile は application package と namespace を共有し、helper name collision は `-tags task` の type-check で見える。editor support の導線は `zuru init` / `zuru doctor` が担う。
 
 ### 6.2 load trace
 
