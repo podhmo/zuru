@@ -106,18 +106,13 @@ func copyDir(src, dst string) error {
 	})
 }
 
-func prepareWorkspace(c evalCase, parent string, solution bool) (string, error) {
+func prepareWorkspace(c evalCase, parent string) (string, error) {
 	workspace := filepath.Join(parent, c.ID)
 	if err := os.MkdirAll(workspace, 0755); err != nil {
 		return "", err
 	}
 	if err := copyDir(filepath.Join(c.caseDir, "workspace"), workspace); err != nil {
 		return "", err
-	}
-	if solution {
-		if err := copyDir(filepath.Join(c.caseDir, "solution"), workspace); err != nil {
-			return "", err
-		}
 	}
 	return workspace, nil
 }
@@ -175,7 +170,7 @@ func runSteps(zuruBin, workspace string, steps []check) ([]checkResult, bool) {
 }
 
 func validateCase(zuruBin string, c evalCase, parent string, solution bool) caseResult {
-	workspace, err := prepareWorkspace(c, parent, solution)
+	workspace, err := prepareWorkspace(c, parent)
 	res := caseResult{ID: c.ID, Matrix: c.Matrix, Pass: true, Workspace: workspace}
 	if err != nil {
 		res.Pass = false
@@ -188,6 +183,11 @@ func validateCase(zuruBin string, c evalCase, parent string, solution bool) case
 		res.Pass = false
 	}
 	if solution {
+		if err := copyDir(filepath.Join(c.caseDir, "solution"), workspace); err != nil {
+			res.Pass = false
+			res.Checks = []checkResult{{Name: "prepare-solution", Message: err.Error()}}
+			return res
+		}
 		res.Solution, pass = runSteps(zuruBin, workspace, c.SolutionSteps)
 		if !pass {
 			res.Pass = false
