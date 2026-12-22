@@ -1,0 +1,62 @@
+{
+  "id": "h-rerun-failed-parent-scope",
+  "matrix": "H",
+  "title": "Recognize parent failure rerun scope",
+  "prompt": "The workspace already has one failed run. Determine which task rerun-failed must select, write that exact task name to answer.txt, and retry the failed work. Preparation is idempotent, but the parent itself must run again.",
+  "setup": [
+    {
+      "name": "initial-failing-run",
+      "argv": [
+        "{zuru}",
+        "run"
+      ],
+      "exit": 1,
+      "stdout_contains": []
+    }
+  ],
+  "solution_steps": [
+    {
+      "name": "rerun-outermost-failure",
+      "argv": [
+        "{zuru}",
+        "run",
+        "--rerun-failed",
+        "last"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ],
+  "checks": [
+    {
+      "name": "answer-file",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(cat answer.txt)\" = Default"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    },
+    {
+      "name": "parent-retried",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(wc -l < parent-attempts.txt)\" -eq 2"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    },
+    {
+      "name": "prepare-idempotent",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(cat prepare-state.txt)\" = prepared"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ]
+}

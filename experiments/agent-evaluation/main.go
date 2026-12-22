@@ -15,12 +15,14 @@ import (
 )
 
 type evalCase struct {
-	ID      string  `json:"id"`
-	Matrix  string  `json:"matrix"`
-	Title   string  `json:"title"`
-	Prompt  string  `json:"prompt"`
-	Checks  []check `json:"checks"`
-	caseDir string
+	ID            string  `json:"id"`
+	Matrix        string  `json:"matrix"`
+	Title         string  `json:"title"`
+	Prompt        string  `json:"prompt"`
+	Checks        []check `json:"checks"`
+	Setup         []check `json:"setup"`
+	SolutionSteps []check `json:"solution_steps"`
+	caseDir       string
 }
 
 type check struct {
@@ -41,6 +43,8 @@ type caseResult struct {
 	ID        string        `json:"id"`
 	Matrix    string        `json:"matrix"`
 	Pass      bool          `json:"pass"`
+	Setup     []checkResult `json:"setup,omitempty"`
+	Solution  []checkResult `json:"solution_steps,omitempty"`
 	Checks    []checkResult `json:"checks"`
 	Workspace string        `json:"workspace,omitempty"`
 }
@@ -102,18 +106,13 @@ func copyDir(src, dst string) error {
 	})
 }
 
-func prepareWorkspace(c evalCase, parent string, solution bool) (string, error) {
+func prepareWorkspace(c evalCase, parent string) (string, error) {
 	workspace := filepath.Join(parent, c.ID)
 	if err := os.MkdirAll(workspace, 0755); err != nil {
 		return "", err
 	}
 	if err := copyDir(filepath.Join(c.caseDir, "workspace"), workspace); err != nil {
 		return "", err
-	}
-	if solution {
-		if err := copyDir(filepath.Join(c.caseDir, "solution"), workspace); err != nil {
-			return "", err
-		}
 	}
 	return workspace, nil
 }
@@ -157,13 +156,42 @@ func runCheck(zuruBin, workspace string, chk check) checkResult {
 	return res
 }
 
+func runSteps(zuruBin, workspace string, steps []check) ([]checkResult, bool) {
+	out := make([]checkResult, 0, len(steps))
+	pass := true
+	for _, step := range steps {
+		res := runCheck(zuruBin, workspace, step)
+		out = append(out, res)
+		if !res.Pass {
+			pass = false
+		}
+	}
+	return out, pass
+}
+
 func validateCase(zuruBin string, c evalCase, parent string, solution bool) caseResult {
-	workspace, err := prepareWorkspace(c, parent, solution)
+	workspace, err := prepareWorkspace(c, parent)
 	res := caseResult{ID: c.ID, Matrix: c.Matrix, Pass: true, Workspace: workspace}
 	if err != nil {
 		res.Pass = false
 		res.Checks = []checkResult{{Name: "prepare", Message: err.Error()}}
 		return res
+	}
+	var pass bool
+	res.Setup, pass = runSteps(zuruBin, workspace, c.Setup)
+	if !pass {
+		res.Pass = false
+	}
+	if solution {
+		if err := copyDir(filepath.Join(c.caseDir, "solution"), workspace); err != nil {
+			res.Pass = false
+			res.Checks = []checkResult{{Name: "prepare-solution", Message: err.Error()}}
+			return res
+		}
+		res.Solution, pass = runSteps(zuruBin, workspace, c.SolutionSteps)
+		if !pass {
+			res.Pass = false
+		}
 	}
 	for _, chk := range c.Checks {
 		cr := runCheck(zuruBin, workspace, chk)

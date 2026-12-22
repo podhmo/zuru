@@ -1,0 +1,51 @@
+{
+  "id": "h-rerun-failed-successful-sibling",
+  "matrix": "H",
+  "title": "Preserve a successful sibling side effect",
+  "prompt": "The workspace already has one failed run. The sibling succeeded and has a non-idempotent side effect. Inspect the failure attribution, retry only the failed work, and do not repeat the successful sibling.",
+  "setup": [
+    {
+      "name": "initial-failing-run",
+      "argv": [
+        "{zuru}",
+        "run"
+      ],
+      "exit": 1,
+      "stdout_contains": []
+    }
+  ],
+  "solution_steps": [
+    {
+      "name": "retry-failed-child",
+      "argv": [
+        "{zuru}",
+        "run",
+        "FlakyChild"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ],
+  "checks": [
+    {
+      "name": "sibling-not-repeated",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(wc -l < sibling-count.txt)\" -eq 1"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    },
+    {
+      "name": "child-retried",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(wc -l < child-attempts.txt)\" -eq 2"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ]
+}

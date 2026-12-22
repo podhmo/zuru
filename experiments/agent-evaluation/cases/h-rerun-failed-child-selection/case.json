@@ -1,0 +1,51 @@
+{
+  "id": "h-rerun-failed-child-selection",
+  "matrix": "H",
+  "title": "Choose narrow scope for a failed child",
+  "prompt": "The workspace already has one failed run. Inspect the stored run or events, choose the narrowest safe retry scope, and execute it. The flaky child should recover, but non-idempotent preparation must not run again.",
+  "setup": [
+    {
+      "name": "initial-failing-run",
+      "argv": [
+        "{zuru}",
+        "run"
+      ],
+      "exit": 1,
+      "stdout_contains": []
+    }
+  ],
+  "solution_steps": [
+    {
+      "name": "retry-failed-child",
+      "argv": [
+        "{zuru}",
+        "run",
+        "FlakyChild"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ],
+  "checks": [
+    {
+      "name": "prepare-not-repeated",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(wc -l < prepare-count.txt)\" -eq 1"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    },
+    {
+      "name": "child-retried",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(wc -l < child-attempts.txt)\" -eq 2"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ]
+}

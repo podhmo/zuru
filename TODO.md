@@ -25,7 +25,7 @@
 - [-] **roadmap evaluation experiments を用意する** — run store、MCP、runtime distribution、graph surface の判断を手作業ではなく繰り返せる計測にする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [x] **E1: agent evaluation set を作る** — 既存の A–I 課題 matrix をエージェントに解かせ、成功率、消費トークン、成功までの試行回数を測る。
   - [x] **E1 measurement protocol を固定する** — run store 導入前後で同じ A–I task、model、attempt limit を使い、byte 数だけでなく total token と成功までの試行回数を比較する。証拠: [PR #84 review](https://github.com/podhmo/zuru/pull/84)。
-  - [ ] **E1 に rerun-failed selection cases を追加する** — failed parent / successful sibling / failed child を用意し、再実行範囲と副作用繰り返しを見て agent が安全に対象を選べるかを評価する。証拠: [PR #80 review](https://github.com/podhmo/zuru/pull/80)。
+  - [x] **E1 に rerun-failed selection cases を追加する** — failed parent / successful sibling / failed child を用意し、再実行範囲と副作用繰り返しを見て agent が安全に対象を選べるかを評価する。証拠: [PR #80 review](https://github.com/podhmo/zuru/pull/80)。
   - [x] **E2: embedded stdlib を見積もる** — 実際に使われる source-only stdlib package の集合と埋め込み時のバイナリサイズを測る。
   - [x] **E3: run 出力量を計測する** — 代表的な run について全量 JSONL、要約、`show --failed` のバイト数とトークン数を比較する。
   - [x] **E3 に failure digest size boundary を追加する** — 大きな stderr、大量の失敗、長い行で digest の byte cap と truncation marker を測り、上限を決める。証拠: [PR #77 review](https://github.com/podhmo/zuru/pull/77)。
