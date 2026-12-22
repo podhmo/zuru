@@ -24,6 +24,17 @@
 // group on Unix, so cancellation reaches ordinary shell children and
 // grandchildren promptly.
 //
+// # Dry-run and command replay
+//
+// Dry-run does not execute commands or selected filesystem mutations. Output
+// returns an empty string because the command did not run, so control flow
+// that depends on Output can differ from a real run. Use command record/replay
+// when a test needs stable captured output.
+//
+// Replay does not execute the command. It returns the recorded stdout,
+// stderr, and exit code for control flow, but it does not reproduce filesystem
+// or other external side effects of the original subprocess.
+//
 // # Testing Taskfiles
 //
 // Compiled Go tests see these declarations as stubs, so they must not invoke
