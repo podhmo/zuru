@@ -12,7 +12,7 @@
   - [x] **`zuru show` を追加する** — `zuru show [run_id|last] [--task X] [--failed]` で失敗 span と関連出力だけを取り出せるようにする。
   - [x] **`run.end` に failure digest を追加する** — 失敗した task/command の `span_id` と stderr 末尾数行を入れる。
   - [x] **output format を projection として整理する** — jsonl / text / quiet の違いを記録内容ではなく見せ方の違いに揃える。
-- [ ] **失敗分だけを再実行する** — `zuru run --rerun-failed last` を追加し、event に出ている dedup key と `task.F` の bound args から invocation を復元できるかを検証しながら実装する。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
+- [x] **失敗分だけを再実行する** — `zuru run --rerun-failed last` を追加し、event に出ている dedup key と `task.F` の bound args から invocation を復元できるかを検証しながら実装する。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [ ] **zuru 自体を dogfooding する** — リポジトリ直下に Taskfile.go を置き、テスト、experiments、examples 検証、release を zuru 自身で回せるようにする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [ ] **roadmap evaluation experiments を用意する** — run store、MCP、runtime distribution、graph surface の判断を手作業ではなく繰り返せる計測にする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [ ] **E1: agent evaluation set を作る** — 既存の A–I 課題 matrix をエージェントに解かせ、成功率、消費トークン、成功までの試行回数を測る。

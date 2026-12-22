@@ -232,6 +232,19 @@ func (r *Runner) EmitLoadEntry() {
 	})
 }
 
+func (r *Runner) ValidateTasks(specs []TaskSpec) error {
+	for _, spec := range specs {
+		info, ok := r.tasks[spec.Name]
+		if !ok {
+			return usageErrorf("no task %q (run list to inspect tasks)", spec.Name)
+		}
+		if _, err := buildTaskArgs(spec, info); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *Runner) RunTasks(ctx context.Context, specs []TaskSpec) error {
 	for _, spec := range specs {
 		if err := ctx.Err(); err != nil {

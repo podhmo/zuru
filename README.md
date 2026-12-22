@@ -62,6 +62,14 @@ zuru show -f subdir/Taskfile.go run-0123456789abcdef --task Build
 
 Without filters, `zuru show` writes the stored events in their original order. `--task` selects every invocation of that task and its descendant spans; `--failed` selects failure spans from `failure_digest` and their descendant output. When no task or command span failed, `zuru show last --failed` prints nothing. `--format text` renders the same selection lossily for humans.
 
+Rerun the outermost failed task invocations from a stored run, with their typed arguments restored:
+
+```sh
+zuru run --rerun-failed last
+```
+
+`--rerun-failed` cannot be combined with explicit task selection. Without `-f`, it reuses the file set recorded in the source run; explicit `-f` overrides that file set. It starts a fresh run rather than replaying dependency completion state, so dependencies needed by a selected task may run again.
+
 ## Quiet execution
 
 For side-effect-only runs where the realtime JSONL event stream is not consumed, use `--quiet` (or `-q`):

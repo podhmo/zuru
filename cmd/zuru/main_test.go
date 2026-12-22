@@ -777,6 +777,331 @@ func Default() {}
 	}
 }
 
+func TestRerunFailedRestoresCanonicalTaskArgs(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "errors"
+    "github.com/podhmo/zuru/task"
+)
+
+// Deploy deploys with typed args.
+func Deploy(env string, retries int, dryRun bool, tags []string) error {
+    if task.Env("ZURU_TEST_FAIL") == "1" {
+        return errors.New("boom")
+    }
+    return nil
+}
+`,
+	})
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	t.Setenv("ZURU_TEST_FAIL", "1")
+	code, _ := runCLI(t, "run", "-f", taskfile, "--task-json", `{"name":"Deploy","args":["prod",2,true,["a","b"]]}`)
+	if code != 1 {
+		t.Fatalf("initial exit code = %d, want 1", code)
+	}
+
+	t.Setenv("ZURU_TEST_FAIL", "0")
+	code, events := runCLI(t, "run", "-f", taskfile, "--rerun-failed", "last")
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+	starts := eventsOfType(events, "task.start")
+	if len(starts) != 1 || starts[0].Data["name"] != "Deploy" {
+		t.Fatalf("rerun task starts mismatch: %#v", starts)
+	}
+	wantArgs := []any{"prod", float64(2), true, []any{"a", "b"}}
+	if !reflect.DeepEqual(starts[0].Data["args"], wantArgs) {
+		t.Fatalf("rerun args = %#v, want %#v", starts[0].Data["args"], wantArgs)
+	}
+}
+
+func TestRerunFailedPreservesLargeIntegerArgs(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "errors"
+    "fmt"
+    "github.com/podhmo/zuru/task"
+)
+
+// Check validates a large integer.
+func Check(n int) error {
+    if task.Env("ZURU_TEST_FAIL") == "1" {
+        return errors.New("boom")
+    }
+    if n != 9007199254740993 {
+        return fmt.Errorf("got %d", n)
+    }
+    return nil
+}
+`,
+	})
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	t.Setenv("ZURU_TEST_FAIL", "1")
+	code, _ := runCLI(t, "run", "-f", taskfile, "Check:9007199254740993")
+	if code != 1 {
+		t.Fatalf("initial exit code = %d, want 1", code)
+	}
+
+	t.Setenv("ZURU_TEST_FAIL", "0")
+	code, events := runCLI(t, "run", "-f", taskfile, "--rerun-failed", "last")
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+}
+
+func TestRerunFailedSelectsOuterFailedTask(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+    "errors"
+    "github.com/podhmo/zuru/task"
+)
+
+// Setup prepares a mode.
+func Setup(mode string) error {
+    if mode == "fail" {
+        return errors.New("setup failed")
+    }
+    return nil
+}
+
+// Default runs setup.
+func Default() error {
+    task.Deps(task.F(Setup, task.Env("ZURU_TEST_MODE")))
+    return nil
+}
+`,
+	})
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	t.Setenv("ZURU_TEST_MODE", "fail")
+	code, _ := runCLI(t, "run", "-f", taskfile)
+	if code != 1 {
+		t.Fatalf("initial exit code = %d, want 1", code)
+	}
+
+	t.Setenv("ZURU_TEST_MODE", "ok")
+	code, events := runCLI(t, "run", "-f", taskfile, "--rerun-failed", "last")
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+	var explicit []testEvent
+	var dependencyArgs []any
+	for _, ev := range eventsOfType(events, "task.start") {
+		if ev.Data["origin"] == "explicit" {
+			explicit = append(explicit, ev)
+		}
+		if ev.Data["name"] == "Setup" {
+			dependencyArgs = ev.Data["args"].([]any)
+		}
+	}
+	if len(explicit) != 1 || explicit[0].Data["name"] != "Default" {
+		t.Fatalf("explicit rerun tasks mismatch: %#v", explicit)
+	}
+	if !reflect.DeepEqual(dependencyArgs, []any{"ok"}) {
+		t.Fatalf("dependency args = %#v, want [ok]", dependencyArgs)
+	}
+}
+
+func TestRerunFailedUsesRecordedFileSet(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "errors"
+
+// Work is the wrong taskfile's task.
+func Work() error { return errors.New("wrong taskfile") }
+`,
+		"Alt.go": `//go:build task
+
+package main
+
+import (
+    "errors"
+    "github.com/podhmo/zuru/task"
+)
+
+// Work is the recorded task.
+func Work() error {
+    if task.Env("ZURU_TEST_FAIL") == "1" {
+        return errors.New("boom")
+    }
+    return nil
+}
+`,
+	})
+	t.Chdir(dir)
+	t.Setenv("ZURU_TEST_FAIL", "1")
+	code, _ := runCLI(t, "run", "-f", "Alt.go", "Work")
+	if code != 1 {
+		t.Fatalf("initial exit code = %d, want 1", code)
+	}
+
+	t.Setenv("ZURU_TEST_FAIL", "0")
+	code, events := runCLI(t, "run", "--rerun-failed", "last")
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+	start := eventsOfType(events, "run.start")[0]
+	files := start.Data["files"].([]any)
+	if len(files) != 1 || files[0] != filepath.Join(dir, "Alt.go") {
+		t.Fatalf("rerun files = %#v, want recorded Alt.go under %s", files, dir)
+	}
+}
+
+func TestRerunFailedWithoutFailuresRunsNoTasks(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default succeeds.
+func Default() {}
+`,
+	})
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	code, _ := runCLI(t, "run", "-f", taskfile)
+	if code != 0 {
+		t.Fatalf("initial exit code = %d", code)
+	}
+	code, events := runCLI(t, "run", "-f", taskfile, "--rerun-failed", "last")
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+	if got := len(eventsOfType(events, "task.start")); got != 0 {
+		t.Fatalf("task.start count = %d, want 0: %#v", got, events)
+	}
+	end := eventsOfType(events, "run.end")[0]
+	if end.Data["task_started_count"] != float64(0) {
+		t.Fatalf("task_started_count = %#v, want 0", end.Data["task_started_count"])
+	}
+}
+
+func TestRerunFailedNoopDoesNotTruncateCommandRecording(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default succeeds.
+func Default() {}
+`,
+	})
+	taskfile := filepath.Join(dir, "Taskfile.go")
+	code, _ := runCLI(t, "run", "-f", taskfile)
+	if code != 0 {
+		t.Fatalf("initial exit code = %d", code)
+	}
+	tracePath := filepath.Join(dir, "commands.jsonl")
+	if err := os.WriteFile(tracePath, []byte("sentinel\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	code, events := runCLI(t, "run", "-f", taskfile, "--rerun-failed", "last", "--record-commands", tracePath)
+	if code != 0 {
+		t.Fatalf("rerun exit code = %d: %#v", code, events)
+	}
+	contents, err := os.ReadFile(tracePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(contents) != "sentinel\n" {
+		t.Fatalf("command recording = %q, want sentinel", contents)
+	}
+}
+
+func TestRerunFailedRejectsExplicitTaskSelection(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+// Default succeeds.
+func Default() {}
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--rerun-failed", "last", "Default")
+	if code != 2 {
+		t.Fatalf("exit code = %d, want 2: %#v", code, events)
+	}
+	errs := eventsOfType(events, "error")
+	if len(errs) != 1 || !strings.Contains(errs[0].Data["error"].(map[string]any)["message"].(string), "--rerun-failed cannot be combined") {
+		t.Fatalf("usage error mismatch: %#v", errs)
+	}
+}
+
+func TestScanRerunFailedTasksRejectsIncompleteRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run.jsonl")
+	if err := os.WriteFile(path, []byte("{\"type\":\"run.end\",\"data\":{\"run_record_incomplete\":true}}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanRerunFailedTasks(path); err == nil || !strings.Contains(err.Error(), "incomplete") {
+		t.Fatalf("scan error = %v, want incomplete record error", err)
+	}
+}
+
+func TestScanRerunFailedTasksRejectsRecordWithoutRunEnd(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "run.jsonl")
+	if err := os.WriteFile(path, []byte("{\"type\":\"task.start\",\"span_id\":\"s1\",\"data\":{\"name\":\"Build\",\"args\":[]}}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scanRerunFailedTasks(path); err == nil || !strings.Contains(err.Error(), "lacks terminal run.end") {
+		t.Fatalf("scan error = %v, want missing run.end error", err)
+	}
+}
+
+func TestScanRerunFailedTasksRejectsInconsistentRecords(t *testing.T) {
+	tests := []struct {
+		name     string
+		contents string
+		want     string
+	}{
+		{
+			name: "duplicate run start",
+			contents: "{\"type\":\"run.start\",\"run_id\":\"a\",\"data\":{\"files\":[]}}\n" +
+				"{\"type\":\"run.start\",\"run_id\":\"a\",\"data\":{\"files\":[]}}\n" +
+				"{\"type\":\"run.end\",\"run_id\":\"a\",\"data\":{}}\n",
+			want: "duplicate run.start",
+		},
+		{
+			name: "event after run end",
+			contents: "{\"type\":\"run.start\",\"run_id\":\"a\",\"data\":{\"files\":[]}}\n" +
+				"{\"type\":\"run.end\",\"run_id\":\"a\",\"data\":{}}\n" +
+				"{\"type\":\"run.start\",\"run_id\":\"b\",\"data\":{\"files\":[]}}\n",
+			want: "after terminal run.end",
+		},
+		{
+			name: "mixed run id",
+			contents: "{\"type\":\"run.start\",\"run_id\":\"a\",\"data\":{\"files\":[]}}\n" +
+				"{\"type\":\"task.start\",\"run_id\":\"b\",\"span_id\":\"s1\",\"data\":{\"name\":\"Build\",\"args\":[]}}\n" +
+				"{\"type\":\"run.end\",\"run_id\":\"a\",\"data\":{}}\n",
+			want: "mixes run ids",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "run.jsonl")
+			if err := os.WriteFile(path, []byte(tc.contents), 0644); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := scanRerunFailedTasks(path); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("scan error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
 func TestShowOutputsStoredRun(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
@@ -3014,6 +3339,7 @@ func TestLongHelpDocumentsTraceAndCompositionContracts(t *testing.T) {
 		"stdin and explicit env are stored only as digests",
 		"non-rewindable streaming stdin is a strict replay error",
 		"replayed commands are not executed; filesystem and other external side effects are not reproduced",
+		"--rerun-failed is not replay: it executes the current Taskfile again, so side effects can recur",
 		"dry-run returns empty task.Output output, so output-dependent branches can differ from real runs",
 		"zuru run -f subdir/Taskfile.go",
 		"nested event forwarding into the parent event stream is not guaranteed",

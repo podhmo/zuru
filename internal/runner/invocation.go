@@ -138,6 +138,9 @@ func convertTaskArg(raw any, param TaskParam, positional bool) (runtime.Value, e
 		}
 		return v, nil
 	case "int":
+		if v, ok := raw.(int64); ok {
+			return v, nil
+		}
 		v, ok := raw.(float64)
 		if !ok {
 			return nil, fmt.Errorf("want integer number, got %s", jsonTypeName(raw))
@@ -189,7 +192,7 @@ func jsonTypeName(v any) string {
 		return "string"
 	case bool:
 		return "bool"
-	case float64:
+	case float64, int64:
 		return "number"
 	case []any:
 		return "array"

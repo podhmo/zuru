@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: rerun-failed failure boundary
+
+**決定:** `zuru run --rerun-failed run_id|last` は source run record を新しい run record 作成前に読み、`status:error` で終わった task invocation のうち failed ancestor task を持たない outermost task だけを explicit task として元の完了順に再実行する。引数は `task.start.data.args` の canonical JSON array から復元する。dependency の dedup key は process 内の function identity を含むため、別 process の rerun で portable な identity として使わない。`-f` 未指定なら source record の file set を復元し、明示された `-f` は override とする。positional task や `--task-json` との併用は usage error、失敗がない場合は runner や command recorder を初期化しない no-op success、incomplete record や terminal `run.end` を持たない record は rerun refusal とする。
+
+**理由:** dependency が失敗すると caller task も通常 failure になるため、すべての failed span を独立に再起動すると同じ依存仕事を重複実行し得る。outermost failed task を選ぶと task body と dependency graph の文脈を保ち、並行する独立した failure はそれぞれ残せる。一方で、過去 run の dependency 完了状態や副作用を安全に復元する mechanism はないため、failed leaf だけを実行して caller の後続処理を省略するより、明示した failure boundary ごと再実行する方が一貫している。`task.F` の bound args は canonical event で復元できるが、dedup key 自体は新 process で同じ function を指せない。
+
+**影響:** 選択された task は fresh な dependency dedup state で実行され、過去 run で成功した dependency も必要なら再実行される。これは output cache ではなく failure boundary の再実行である。task 名や signature が変わっている場合は実行前に usage error とし、一部だけを実行しない。rerun 自体は通常の run record を残す。
+
+**証拠:** [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)、[`TestRerunFailedRestoresCanonicalTaskArgs`](../../cmd/zuru/main_test.go)、[`TestRerunFailedSelectsOuterFailedTask`](../../cmd/zuru/main_test.go)、[`TestRerunFailedWithoutFailuresRunsNoTasks`](../../cmd/zuru/main_test.go)
+
 ## 2026-12-22: output formats are run-record projections
 
 **決定:** `zuru run` における jsonl / text / quiet の違いは、記録内容ではなく同じ full JSONL event stream の見せ方の違いとする。persistent run record に一度だけ streaming mirror し、default JSONL stdout はその raw projection、text format は lossy rendering、quiet mode は failure diagnostics だけを残す filtering とする。失敗時だけの temporary diagnostic log mirror は廃止する。text format の失敗時 terminal rendering には `run_record_path` を出し、詳細調査は `zuru show` に統一する。`diagnostic_log_path` / `diagnostic_log_incomplete` の削除に伴い event schema version は 4 とする。これは 2026-12-21 の text format diagnostic mirror と quiet diagnostic mirror のうち run 実行に関する部分を supersede する。CLI usage error、list、doctor、init、version は引き続き run record を作らない。

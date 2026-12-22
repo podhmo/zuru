@@ -351,6 +351,24 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	if opts.quiet {
 		emitter.SetFilter(quietEventFilter)
 	}
+	if cmd == "run" && opts.hasRerunFailed {
+		sourcePath, err := resolveRunRecord(taskfileDir(opts.files[0]), opts.rerunFailed)
+		if err != nil {
+			emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
+			emitter.Emit("error", zuruevents.ErrorData("usage", cmd, err))
+			return finishRun("error", 2, 0, 0, 0)
+		}
+		plan, err := scanRerunPlan(sourcePath)
+		if err != nil {
+			emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
+			emitter.Emit("error", zuruevents.ErrorData("load", sourcePath, err))
+			return finishRun("error", 1, 0, 0, 0)
+		}
+		opts.tasks = plan.specs
+		if !opts.filesExplicit && len(plan.files) != 0 {
+			opts.files = plan.files
+		}
+	}
 	var runRecordSetupErr error
 	if cmd == "run" {
 		runRecordSetupErr = setupRunRecord(opts.files)
@@ -383,6 +401,9 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 			status = "error"
 		}
 	case "list", "run":
+		if cmd == "run" && opts.hasRerunFailed && len(opts.tasks) == 0 {
+			break
+		}
 		r, err := runner.New(ctx, emitter, runner.Config{Files: opts.files, DryRun: opts.dryRun, TraceEffects: opts.traceEffects, RecordCommands: opts.recordCommands, ReplayCommands: opts.replayCommands})
 		if err != nil {
 			kind, trapCode := runner.ClassifyError(ctx, err, "load")
@@ -401,10 +422,16 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 			break
 		}
 		specs := opts.tasks
-		if len(specs) == 0 {
+		if len(specs) == 0 && !opts.hasRerunFailed {
 			specs = []runner.TaskSpec{{Name: "Default", Args: []any{}}}
 		}
-		runErr := r.RunTasks(ctx, specs)
+		var runErr error
+		if opts.hasRerunFailed {
+			runErr = r.ValidateTasks(specs)
+		}
+		if runErr == nil {
+			runErr = r.RunTasks(ctx, specs)
+		}
 		closeErr := r.Close()
 		if runErr != nil {
 			kind, trapCode := runner.ClassifyError(ctx, runErr, "task")
@@ -491,6 +518,7 @@ func writeHelp(w io.Writer, long bool) {
 
 type cliOptions struct {
 	files          []string
+	filesExplicit  bool
 	longHelp       bool
 	tasks          []runner.TaskSpec
 	positionals    []string
@@ -502,6 +530,8 @@ type cliOptions struct {
 	showTask       string
 	hasShowTask    bool
 	showFailed     bool
+	rerunFailed    string
+	hasRerunFailed bool
 }
 
 func parseOptions(cmd string, args []string) (cliOptions, error) {
@@ -534,6 +564,22 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 				return opts, fmt.Errorf("--failed is only valid for show")
 			}
 			opts.showFailed = true
+		case a == "--rerun-failed" || strings.HasPrefix(a, "--rerun-failed="):
+			if cmd != "run" {
+				return opts, fmt.Errorf("--rerun-failed is only valid for run")
+			}
+			if opts.hasRerunFailed {
+				return opts, fmt.Errorf("--rerun-failed cannot be repeated")
+			}
+			v, err := optionValue(args, &i, a, "--rerun-failed")
+			if err != nil {
+				return opts, err
+			}
+			if v == "" {
+				return opts, fmt.Errorf("--rerun-failed needs a value")
+			}
+			opts.rerunFailed = v
+			opts.hasRerunFailed = true
 		case a == "--task" || strings.HasPrefix(a, "--task="):
 			if cmd != "show" {
 				return opts, fmt.Errorf("--task is only valid for show")
@@ -562,6 +608,7 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 				v = strings.TrimPrefix(a, "-f=")
 			}
 			opts.files = append(opts.files, v)
+			opts.filesExplicit = true
 		case a == "--task-json" || strings.HasPrefix(a, "--task-json="):
 			if cmd != "run" {
 				return opts, fmt.Errorf("--task-json is only valid for run")
@@ -624,6 +671,9 @@ func parseOptions(cmd string, args []string) (cliOptions, error) {
 	}
 	if opts.dryRun && (opts.recordCommands != "" || opts.replayCommands != "") {
 		return opts, fmt.Errorf("--dry-run cannot be combined with command record/replay")
+	}
+	if opts.hasRerunFailed && len(opts.tasks) != 0 {
+		return opts, fmt.Errorf("--rerun-failed cannot be combined with explicit task selection")
 	}
 	return opts, nil
 }
@@ -811,6 +861,7 @@ Usage:
   zuru run [-f Taskfile.go ...] [--record-commands trace.jsonl|--replay-commands trace.jsonl] [Task ...]
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","args":["prod"]}'
   zuru run [-f Taskfile.go ...] --task-json '{"name":"Deploy","params":{"env":"prod"}}'
+  zuru run [-f Taskfile.go ...] --rerun-failed run_id|last
   zuru doctor [-f Taskfile.go]
   zuru init [-f Taskfile.go]
   zuru [--format jsonl|text] show [-f Taskfile.go] [run_id|last] [--task X] [--failed]
@@ -851,6 +902,8 @@ Execution model:
   use quiet mode only when the realtime JSONL event stream is not being consumed for observability
   zuru show reads a stored run record and writes selected original events without starting a new run
   with --task or --failed, show output is limited to matching spans and their descendant output
+  --rerun-failed reruns outermost failed task invocations from a stored run as explicit tasks
+  rerun-failed restores typed args and the recorded file set unless -f is explicit; dependency state is not restored
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
   zuru list is static discovery; zuru run is the execution check
   explicitly named files load even when build tags would exclude them
@@ -866,6 +919,7 @@ Command traces:
   stdin and explicit env are stored only as digests; inherited env is not stored
   stdin digesting is non-consuming and covers unread bytes; non-rewindable streaming stdin is a strict replay error
   replayed commands are not executed; filesystem and other external side effects are not reproduced
+  --rerun-failed is not replay: it executes the current Taskfile again, so side effects can recur
   dry-run returns empty task.Output output, so output-dependent branches can differ from real runs
 
 Composition:
