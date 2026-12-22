@@ -16,11 +16,23 @@ package main
 
 import (
     "errors"
+    "fmt"
+    "strings"
     "github.com/podhmo/zuru/task"
 )
 
 // Deploy deploys with typed args.
 func Deploy(env string, retries int, dryRun bool, tags []string) error {
+    task.Log("tags", strings.Join(tags, "|"))
+    want := []string{"alpha", "", "space value", "日本語"}
+    if len(tags) != len(want) {
+        return fmt.Errorf("tags length = %d, want %d", len(tags), len(want))
+    }
+    for i := range want {
+        if tags[i] != want[i] {
+            return fmt.Errorf("tags[%d] = %q, want %q", i, tags[i], want[i])
+        }
+    }
     if task.Env("ZURU_TEST_FAIL") == "1" {
         return errors.New("boom")
     }
@@ -29,10 +41,22 @@ func Deploy(env string, retries int, dryRun bool, tags []string) error {
 `,
 	})
 	taskfile := filepath.Join(dir, "Taskfile.go")
+	input := `{"name":"Deploy","args":["prod",2,true,["alpha","","space value","日本語"]]}`
+	wantArgs := []any{"prod", float64(2), true, []any{"alpha", "", "space value", "日本語"}}
+	wantLog := "tags alpha||space value|日本語"
+
 	t.Setenv("ZURU_TEST_FAIL", "1")
-	code, _ := runCLI(t, "run", "-f", taskfile, "--task-json", `{"name":"Deploy","args":["prod",2,true,["a","b"]]}`)
+	code, initialEvents := runCLI(t, "run", "-f", taskfile, "--task-json", input)
 	if code != 1 {
 		t.Fatalf("initial exit code = %d, want 1", code)
+	}
+	initialStarts := eventsOfType(initialEvents, "task.start")
+	if len(initialStarts) != 1 || !reflect.DeepEqual(initialStarts[0].Data["args"], wantArgs) {
+		t.Fatalf("initial args = %#v, want %#v", initialStarts[0].Data["args"], wantArgs)
+	}
+	initialLogs := eventsOfType(initialEvents, "log")
+	if len(initialLogs) != 1 || initialLogs[0].Data["message"] != wantLog {
+		t.Fatalf("initial []string log mismatch: %#v", initialLogs)
 	}
 
 	t.Setenv("ZURU_TEST_FAIL", "0")
@@ -44,9 +68,12 @@ func Deploy(env string, retries int, dryRun bool, tags []string) error {
 	if len(starts) != 1 || starts[0].Data["name"] != "Deploy" {
 		t.Fatalf("rerun task starts mismatch: %#v", starts)
 	}
-	wantArgs := []any{"prod", float64(2), true, []any{"a", "b"}}
 	if !reflect.DeepEqual(starts[0].Data["args"], wantArgs) {
 		t.Fatalf("rerun args = %#v, want %#v", starts[0].Data["args"], wantArgs)
+	}
+	logs := eventsOfType(events, "log")
+	if len(logs) != 1 || logs[0].Data["message"] != wantLog {
+		t.Fatalf("rerun []string log mismatch: %#v", logs)
 	}
 }
 
