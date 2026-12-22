@@ -14,6 +14,7 @@
   - [x] **output format を projection として整理する** — jsonl / text / quiet の違いを記録内容ではなく見せ方の違いに揃える。
 - [x] **失敗分だけを再実行する** — `zuru run --rerun-failed last` を追加し、event に出ている dedup key と `task.F` の bound args から invocation を復元できるかを検証しながら実装する。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [x] **zuru 自体を dogfooding する** — リポジトリ直下に Taskfile.go を置き、テスト、experiments、examples 検証、release を zuru 自身で回せるようにする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
+- [ ] **E1 agent adapter を実装する** — measurement protocol に従って case prompt、workspace、oracle validation、provider reported token usage、context injection bytes、attempts を記録する generic adapter interface を作る。zuru-mcp-adoption と runtime contract の判断入力に使う。証拠: [agent measurement protocol](docs/sketch/ja/2026-12-22-agent-evaluation-protocol.md)、[open questions investigation](docs/sketch/ja/2026-12-22-open-questions-investigation.md)。
 - [x] **run record の retention/deletion policy を決める** — 保存場所、容量使用量の確認方法、実行中 record を壊さない削除手順を決めた上で、保持期間と容量上限を設計する。証拠: [PR #76 review](https://github.com/podhmo/zuru/pull/76)。
 - [x] **`run_record_path` 移行 guide を release 前に用意する** — `diagnostic_log_path` からの置き換え、成功 run でも record が残ること、record に secret を含み得ることを移行手順に含める。証拠: [PR #79 review](https://github.com/podhmo/zuru/pull/79)。
 - [x] **CLI→minigo→event→rerun の `[]string` roundtrip を互換確認に追加する** — compact/virtual slice backing の表現差が CLI 入力、event metadata、rerun 復元を往復しても落ちないことを確認する。証拠: [PR #75 review](https://github.com/podhmo/zuru/pull/75)。
