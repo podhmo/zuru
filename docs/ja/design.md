@@ -270,7 +270,7 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 | type | 意味 | 主な `data` |
 | --- | --- | --- |
 | `run.start` | run 開始 | zuru/minigo version、zuru revision metadata、argv、cwd、files、requested tasks、dry_run |
-| `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts、run record path/incomplete flag、失敗時の diagnostic log path/incomplete flag |
+| `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts、failure digest、run record path/incomplete flag、失敗時の diagnostic log path/incomplete flag |
 | `version` | version 出力 | zuru、zuru revision metadata、minigo、go |
 | `error` | task context を持たない error | error object |
 | `task.info` | `list` で発見した task | name、params、doc |
@@ -290,6 +290,8 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 | `effect.end` | filesystem effect 終了または dry-run skip | status、duration_ms、error object |
 
 `run.end` では task 関連 count を command ごとの曖昧な `task_count` に入れず、2つの field に分ける。`task_started_count` は emit された `task.start` lifecycle invocation 数とし、dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`task_info_count` は emit された `task.info` event 数とする。`run` では通常 `task_info_count` が 0、`list` では task を実行しないため `task_started_count` が 0 になる。schema v1 では `task_count` は explicit top-level task 数、schema v2 では command によって task invocation 数または task discovery 数を意味した。曖昧な `task_count` を明示的な2 field へ分ける意味変更を schema version 3 とする。
+
+`run.end` の `failure_digest` は status が `error` の `task.end` / `cmd.end` ごとの entry array とする。entry は `type` (`task` / `command`)、`span_id`、optional な `task`、その span に対応する `stderr_tail` を持つ。`stderr_tail` は `cmd.stderr` line の末尾最大3行とし、dependency の失敗を親 task から辿れるように parent span chain にも伝播する。error がない run では field を省略する。cancellation は failure digest の対象外とする。
 
 `effect.*` は default では dry-run と明示的な trace mode でだけ出す。通常実行で数千件の file write を event 化すると signal が埋もれるためである。subprocess は task runner の中心的な effect なので default で `cmd.*` を出す。
 
@@ -467,6 +469,7 @@ event schema は additive change を許し、既存 field の意味変更や削�
 - output capture test: `fmt.Println`、`os.Stdout`、`task.Log`、`task.Run`、direct `exec.Command`
 - diagnostic log test: quiet/text の成功時は diagnostic log を削除し、失敗・usage error・cancellation 時は `diagnostic_log_path` を残し、その file に full event stream を保持する。diagnostic log write failure は `diagnostic_log_incomplete` 付きで報告する
 - run record test: `zuru run` が `.zuru/runs/<run_id>.jsonl` に stdout filter の前の full event stream を保存し、quiet な成功 run でも残す。write failure は `run_record_incomplete` 付きで報告する
+- failure digest test: error になった task/command の `span_id` を `run.end` から参照でき、stderr tail が parent task span にも伝播する
 - dry-run test: filesystem mutation と subprocess をせず、planned effect が event に出る。coverage 外の returned-handle mutation を成功したかのように見せない
 - cwd test: 相対 path が Taskfile directory に固定される
 - file set test: repeated `-f` で helper が解決され、未指定 sibling は読み込まれない

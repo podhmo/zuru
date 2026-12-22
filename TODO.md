@@ -10,7 +10,7 @@
 - [ ] **run store と問い合わせ surface を作る** — stdout output format を保存済み run record の projection として整理し、失敗時だけの diagnostic log mirror の特例をなくす。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [x] **run record を保存する** — 毎回の run を `.zuru/runs/<run_id>.jsonl` に全量保存する。
   - [ ] **`zuru show` を追加する** — `zuru show [run_id|last] [--task X] [--failed]` で失敗 span と関連出力だけを取り出せるようにする。
-  - [ ] **`run.end` に failure digest を追加する** — 失敗した task/command の `span_id` と stderr 末尾数行を入れる。
+  - [x] **`run.end` に failure digest を追加する** — 失敗した task/command の `span_id` と stderr 末尾数行を入れる。
   - [ ] **output format を projection として整理する** — jsonl / text / quiet の違いを記録内容ではなく見せ方の違いに揃える。
 - [ ] **失敗分だけを再実行する** — `zuru run --rerun-failed last` を追加し、event に出ている dedup key と `task.F` の bound args から invocation を復元できるかを検証しながら実装する。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [ ] **zuru 自体を dogfooding する** — リポジトリ直下に Taskfile.go を置き、テスト、experiments、examples 検証、release を zuru 自身で回せるようにする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。

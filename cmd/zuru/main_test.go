@@ -611,6 +611,9 @@ func Default() error {
 		t.Fatalf("exit code = %d: %#v", code, events)
 	}
 	end := eventsOfType(events, "run.end")[0]
+	if _, ok := end.Data["failure_digest"]; ok {
+		t.Fatalf("successful run should omit failure_digest: %#v", end.Data)
+	}
 	recordPath, ok := end.Data["run_record_path"].(string)
 	if !ok || recordPath == "" {
 		t.Fatalf("run.end lacks run_record_path: %#v", end.Data)
@@ -983,6 +986,198 @@ func Fail() error { return task.Run("sh", "-c", "exit 7") }
 	errs := eventsOfType(events, "error")
 	if len(errs) != 1 || errs[0].Data["error"].(map[string]any)["kind"] != "command" {
 		t.Fatalf("command error kind mismatch: %#v", errs)
+	}
+}
+
+func TestFailureDigestCollectorPropagatesStderrToAncestorTasks(t *testing.T) {
+	collector := newFailureDigestCollector()
+	observe := func(typ, spanID, parentSpanID, taskName string, data map[string]any) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":           typ,
+			"span_id":        spanID,
+			"parent_span_id": parentSpanID,
+			"task":           taskName,
+			"data":           data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+	observe("task.start", "s1", "", "Parent", nil)
+	observe("task.start", "s2", "s1", "Dep", nil)
+	observe("cmd.start", "s3", "s2", "Dep", nil)
+	observe("cmd.stderr", "s3", "s2", "Dep", map[string]any{"text": "dependency-err"})
+	observe("cmd.end", "s3", "s2", "Dep", map[string]any{"status": "error"})
+	observe("task.end", "s2", "s1", "Dep", map[string]any{"status": "error"})
+	observe("task.end", "s1", "", "Parent", map[string]any{"status": "error"})
+	observe("task.end", "s4", "", "NoStderr", map[string]any{"status": "error"})
+
+	entries := collector.entries()
+	if len(entries) != 4 {
+		t.Fatalf("digest entry count = %d, want 4: %#v", len(entries), entries)
+	}
+	for _, entry := range entries[:3] {
+		tail := entry["stderr_tail"]
+		if !reflect.DeepEqual(tail, []string{"dependency-err"}) {
+			t.Fatalf("stderr tail mismatch for %v: %#v", entry["type"], tail)
+		}
+	}
+	if !reflect.DeepEqual(entries[3]["stderr_tail"], []string{}) {
+		t.Fatalf("empty stderr tail mismatch: %#v", entries[3]["stderr_tail"])
+	}
+	encoded, err := json.Marshal(entries[3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"stderr_tail":[]`) {
+		t.Fatalf("empty stderr tail should encode as an array: %s", encoded)
+	}
+}
+
+func TestFailureDigestCollectorDropsFinishedSuccessfulSpans(t *testing.T) {
+	collector := newFailureDigestCollector()
+	observe := func(typ, spanID, parentSpanID string, data map[string]any) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":           typ,
+			"span_id":        spanID,
+			"parent_span_id": parentSpanID,
+			"data":           data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+	observe("task.start", "task", "", nil)
+	observe("cmd.start", "cmd", "task", nil)
+	observe("cmd.stderr", "cmd", "task", map[string]any{"text": "success-output"})
+	observe("cmd.end", "cmd", "task", map[string]any{"status": "ok"})
+	observe("task.end", "task", "", map[string]any{"status": "ok"})
+
+	if len(collector.stderrBySpan) != 0 {
+		t.Fatalf("stderrBySpan retained finished spans: %#v", collector.stderrBySpan)
+	}
+	if len(collector.spans) != 0 {
+		t.Fatalf("spans retained finished spans: %#v", collector.spans)
+	}
+	if entries := collector.entries(); len(entries) != 0 {
+		t.Fatalf("successful spans produced failure digest entries: %#v", entries)
+	}
+}
+
+func TestFailureDigestCollectorClosesEffectSpans(t *testing.T) {
+	collector := newFailureDigestCollector()
+	observe := func(typ, spanID, parentSpanID string) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":           typ,
+			"span_id":        spanID,
+			"parent_span_id": parentSpanID,
+			"data":           map[string]any{"status": "ok"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+	observe("task.start", "task", "")
+	observe("effect.start", "effect", "task")
+	observe("effect.end", "effect", "task")
+	observe("task.end", "task", "")
+
+	if len(collector.spans) != 0 || len(collector.stderrBySpan) != 0 {
+		t.Fatalf("collector retained closed effect spans: spans=%#v stderr=%#v", collector.spans, collector.stderrBySpan)
+	}
+}
+
+func TestFailureDigestCollectorKeepsAncestorsUntilAsyncCommandEnds(t *testing.T) {
+	collector := newFailureDigestCollector()
+	observe := func(typ, spanID, parentSpanID, taskName string, data map[string]any) {
+		t.Helper()
+		line, err := json.Marshal(map[string]any{
+			"type":           typ,
+			"span_id":        spanID,
+			"parent_span_id": parentSpanID,
+			"task":           taskName,
+			"data":           data,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		collector.observe(append(line, '\n'))
+	}
+	observe("task.start", "parent", "", "Parent", nil)
+	observe("task.start", "dep", "parent", "Dep", nil)
+	observe("cmd.start", "cmd", "dep", "Dep", nil)
+	observe("task.end", "dep", "parent", "Dep", map[string]any{"status": "error"})
+	observe("cmd.stderr", "cmd", "dep", "Dep", map[string]any{"text": "late-err"})
+	observe("cmd.end", "cmd", "dep", "Dep", map[string]any{"status": "error"})
+	observe("task.end", "parent", "", "Parent", map[string]any{"status": "error"})
+
+	entries := collector.entries()
+	if len(entries) != 3 {
+		t.Fatalf("digest entry count = %d, want 3: %#v", len(entries), entries)
+	}
+	parent := entries[2]
+	if parent["task"] != "Parent" || !reflect.DeepEqual(parent["stderr_tail"], []string{"late-err"}) {
+		t.Fatalf("parent digest entry mismatch: %#v", parent)
+	}
+	if len(collector.spans) != 0 || len(collector.stderrBySpan) != 0 {
+		t.Fatalf("collector retained closed spans: spans=%#v stderr=%#v", collector.spans, collector.stderrBySpan)
+	}
+}
+
+func TestRunEndIncludesFailureDigest(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Fail fails after writing stderr.
+func Fail() error { return task.Run("sh", "-c", "printf 'err1\\nerr2\\n\\nerr4\\n' >&2; exit 7") }
+`,
+	})
+	code, events := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "Fail")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1: %#v", code, events)
+	}
+	end := eventsOfType(events, "run.end")[0]
+	digestEvents, ok := end.Data["failure_digest"].([]any)
+	if !ok || len(digestEvents) != 2 {
+		t.Fatalf("failure_digest mismatch: %#v", end.Data["failure_digest"])
+	}
+	var commandEntry, taskEntry map[string]any
+	for _, item := range digestEvents {
+		entry := item.(map[string]any)
+		switch entry["type"] {
+		case "command":
+			commandEntry = entry
+		case "task":
+			taskEntry = entry
+		}
+	}
+	if commandEntry == nil || taskEntry == nil {
+		t.Fatalf("failure_digest lacks command or task entry: %#v", digestEvents)
+	}
+	wantTail := []any{"err2", "", "err4"}
+	if !reflect.DeepEqual(commandEntry["stderr_tail"], wantTail) {
+		t.Fatalf("command stderr_tail = %#v, want %#v", commandEntry["stderr_tail"], wantTail)
+	}
+	if !reflect.DeepEqual(taskEntry["stderr_tail"], wantTail) {
+		t.Fatalf("task stderr_tail = %#v, want %#v", taskEntry["stderr_tail"], wantTail)
+	}
+	cmdEnd := eventsOfType(events, "cmd.end")[0]
+	taskEnd := eventsOfType(events, "task.end")[0]
+	if commandEntry["span_id"] != cmdEnd.SpanID || taskEntry["span_id"] != taskEnd.SpanID {
+		t.Fatalf("failure_digest span ids mismatch: command=%#v task=%#v cmdEnd=%#v taskEnd=%#v", commandEntry, taskEntry, cmdEnd, taskEnd)
+	}
+	if taskEntry["task"] != "Fail" {
+		t.Fatalf("task digest entry mismatch: %#v", taskEntry)
 	}
 }
 
@@ -1403,6 +1598,57 @@ func Default() { task.Deps(A) }
 	}
 	if errs[0].Data["error"].(map[string]any)["kind"] != "dependency" {
 		t.Fatalf("dependency error kind mismatch: %#v", errs[0].Data)
+	}
+}
+
+func TestCancellationClosesDependencyTaskAsCancelled(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Dep sleeps.
+func Dep() error { return task.Sh("sleep 5 & printf 'start\\n'; wait") }
+
+// Default runs the dependency.
+func Default() { task.Deps(Dep) }
+`,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	w := &observedWriter{ch: make(chan struct{}), signal: []byte(`"type":"cmd.stdout"`)}
+	done := make(chan int, 1)
+	go func() { done <- runMain(ctx, []string{"run", "-f", filepath.Join(dir, "Taskfile.go")}, w) }()
+	select {
+	case <-w.ch:
+	case <-time.After(3 * time.Second):
+		t.Fatal("cmd.stdout was not observed")
+	}
+	cancel()
+	var code int
+	select {
+	case code = <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("runMain did not finish promptly after cancellation")
+	}
+	if code != 130 {
+		t.Fatalf("exit code = %d, want 130", code)
+	}
+	events := decodeEvents(t, w.bytes())
+	var depEnd *testEvent
+	for i := range events {
+		if events[i].Type == "task.end" && events[i].Task == "Dep" {
+			depEnd = &events[i]
+		}
+	}
+	if depEnd == nil || depEnd.Data["status"] != "cancelled" {
+		t.Fatalf("dependency task.end missing or not cancelled: %#v", eventsOfType(events, "task.end"))
+	}
+	runEnd := eventsOfType(events, "run.end")[0]
+	if _, ok := runEnd.Data["failure_digest"]; ok {
+		t.Fatalf("cancelled run should omit failure_digest: %#v", runEnd.Data)
 	}
 }
 
