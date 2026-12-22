@@ -53,6 +53,6 @@ OPENAI_API_KEY=... go run . \
   -out rows.json
 ```
 
-`OPENAI_BASE_URL` can point at another OpenAI-compatible endpoint. `E1_OPENAI_API_KEY` is accepted when `OPENAI_API_KEY` is unset. For Sarashina API, set `SARASHINA_API_KEY` and `-model sarashina3.2-mini-thinking`; when no OpenAI key or explicit base URL is set, the adapter uses `https://api.sarashina.ai/v1` and preserves Sarashina's encrypted `reasoning` field across tool rounds. `E1_AGENT_MAX_STEPS` and `E1_TOOL_OUTPUT_BYTES` override the default 24 model/tool steps and 12000-byte per-tool output cap.
+`OPENAI_BASE_URL` can point at another OpenAI-compatible endpoint. `E1_OPENAI_API_KEY` is accepted when `OPENAI_API_KEY` is unset. For Sarashina API, set `SARASHINA_API_KEY` and `-model sarashina3.2-mini-thinking`; when no OpenAI key or explicit base URL is set, the adapter uses `https://api.sarashina.ai/v1` and preserves Sarashina's encrypted `reasoning` field across tool rounds. `E1_AGENT_MAX_STEPS`, `E1_AGENT_MAX_RETRIES`, and `E1_TOOL_OUTPUT_BYTES` override the default 24 model/tool steps, 3 retries honoring `Retry-After` for rate limits and transient upstream errors, and 12000-byte per-tool output cap.
 
 The reference adapter exposes file, shell, and zuru tools to the model. It routes zuru invocations through a dedicated tool so returned zuru output bytes can be measured, and rejects direct shell access to zuru or `.zuru` as a cooperative measurement guard. This is not a security sandbox; run it only against the trusted evaluation case set.
