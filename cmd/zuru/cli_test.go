@@ -80,6 +80,38 @@ func Default() error { return nil }
 	}
 }
 
+func TestDoctorTreatsInternalHostBindingsAsRuntimeHostBound(t *testing.T) {
+	dir := writeFixture(t, map[string]string{
+		"Taskfile.go": `//go:build task
+
+package main
+
+import (
+	"internal/godebug"
+
+	"github.com/podhmo/zuru/task"
+)
+
+// Default uses an internal host-bound package.
+func Default() error {
+	task.Log("setting", godebug.New("x").Name())
+	return nil
+}
+`,
+	})
+	t.Setenv("PATH", t.TempDir())
+
+	code, events := runCLI(t, "doctor", "-f", filepath.Join(dir, "Taskfile.go"))
+	if code != 0 {
+		t.Fatalf("doctor exit code = %d: %#v", code, events)
+	}
+	for _, ev := range eventsOfType(events, "doctor.check") {
+		if ev.Data["check"] == "runtime_source_inputs" && ev.Data["status"] != "ok" {
+			t.Fatalf("runtime_source_inputs mismatch: %#v", ev.Data)
+		}
+	}
+}
+
 func TestDoctorScansRuntimeImportsAcrossFileSet(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
