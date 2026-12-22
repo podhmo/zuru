@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: design.md is the current contract
+
+**決定:** `docs/ja/design.md` は時点ごとの implementation plan や upstream 待ちの進捗ではなく、現在の consumer-facing contract だけを書く。interim implementation の位置付け、upstream issue への追随方針、未実装 scope、段階的な実装計画は design.md に残さず、永続的な判断は decisions.md、actionable な残作業は TODO.md、未決事項は open questions、検証の経緯は sketch report に置く。過去の実装段階や初期リスク一覧は、現在も有効な contract として各 section に統合済みのものを除いて design.md から削除する。
+
+**理由:** design.md に foundation や初期版といった時点状態が残ると、読み手は現在保証される contract と過去の移行メモを区別できない。upstream hook 待ちの実装位置や将来の移行先は consumer contract ではなく、変更時に仕様本文を再解釈する原因になる。
+
+**影響:** design.md は保証する surface と保証しない boundary を現在形で書く。upstream の不足に由来する limitation は contract 上の boundary として残してよいが、その改善手続きや upstream issue の状態は書かない。実装順序や完了済みの段階を確認する必要がある場合は TODO archive と sketch report を参照する。
+
+**証拠:** [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)
+
 ## 2026-12-22: rerun-failed failure boundary
 
 **決定:** `zuru run --rerun-failed run_id|last` は source run record を新しい run record 作成前に読み、`status:error` で終わった task invocation のうち failed ancestor task を持たない outermost task だけを explicit task として元の完了順に再実行する。引数は `task.start.data.args` の canonical JSON array から復元する。dependency の dedup key は process 内の function identity を含むため、別 process の rerun で portable な identity として使わない。`-f` 未指定なら source record の file set を復元し、明示された `-f` は override とする。positional task や `--task-json` との併用は usage error、失敗がない場合は runner や command recorder を初期化しない no-op success、incomplete record や terminal `run.end` を持たない record は rerun refusal とする。
