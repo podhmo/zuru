@@ -14,12 +14,26 @@
   - [x] **output format を projection として整理する** — jsonl / text / quiet の違いを記録内容ではなく見せ方の違いに揃える。
 - [x] **失敗分だけを再実行する** — `zuru run --rerun-failed last` を追加し、event に出ている dedup key と `task.F` の bound args から invocation を復元できるかを検証しながら実装する。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [x] **zuru 自体を dogfooding する** — リポジトリ直下に Taskfile.go を置き、テスト、experiments、examples 検証、release を zuru 自身で回せるようにする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
+- [ ] **run record の retention/deletion policy を決める** — 保存場所、容量使用量の確認方法、実行中 record を壊さない削除手順を決めた上で、保持期間と容量上限を設計する。証拠: [PR #76 review](https://github.com/podhmo/zuru/pull/76)。
+- [ ] **`run_record_path` 移行 guide を release 前に用意する** — `diagnostic_log_path` からの置き換え、成功 run でも record が残ること、record に secret を含み得ることを移行手順に含める。証拠: [PR #79 review](https://github.com/podhmo/zuru/pull/79)。
+- [ ] **CLI→minigo→event→rerun の `[]string` roundtrip を互換確認に追加する** — compact/virtual slice backing の表現差が CLI 入力、event metadata、rerun 復元を往復しても落ちないことを確認する。証拠: [PR #75 review](https://github.com/podhmo/zuru/pull/75)。
+- [ ] **schema validation を共通 JSONL test helper に広げる** — 正常系 JSONL test は共通 helper で canonical schema に valid であることを確認し、text format と意図的に壊した入力は対象外にする。証拠: [PR #82 review](https://github.com/podhmo/zuru/pull/82)。
+- [ ] **event schema 生成物と emitter coverage の drift を CI で検出する** — 生成した schema から document field list を生成して差分検査し、実際の emitter が出す event 種別と registry の過不足も検出する。証拠: [PR #89 review](https://github.com/podhmo/zuru/pull/89)。
+- [ ] **bare binary distribution checks を CI 化する** — 生成 artifact の link mode と runtime Go toolchain dependency を独立に検査し、bare binary での実行可否を release 前に確認する。証拠: [PR #83 review](https://github.com/podhmo/zuru/pull/83)。
+- [ ] **runtime Go toolchain contract の判断条件を固定する** — 判断期限、Go がない環境での doctor 診断とサポート範囲を決め、配布物の静的リンク要否とは独立に contract test へ落とす。証拠: [PR #88 review](https://github.com/podhmo/zuru/pull/88)。
+- [ ] **fail-fast/timeout 再検討の受け入れ条件を定義する** — 失敗した依存と中断された sibling を区別し、中断された sibling が failure digest や rerun-failed 対象に混ざらないことを timeout と共通の条件にする。証拠: [PR #90 review](https://github.com/podhmo/zuru/pull/90)。
 - [-] **roadmap evaluation experiments を用意する** — run store、MCP、runtime distribution、graph surface の判断を手作業ではなく繰り返せる計測にする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [ ] **E1: agent evaluation set を作る** — 既存の A–I 課題 matrix をエージェントに解かせ、成功率、消費トークン、成功までの試行回数を測る。
+  - [ ] **E1 measurement protocol を固定する** — run store 導入前後で同じ A–I task、model、attempt limit を使い、byte 数だけでなく total token と成功までの試行回数を比較する。証拠: [PR #84 review](https://github.com/podhmo/zuru/pull/84)。
+  - [ ] **E1 に rerun-failed selection cases を追加する** — failed parent / successful sibling / failed child を用意し、再実行範囲と副作用繰り返しを見て agent が安全に対象を選べるかを評価する。証拠: [PR #80 review](https://github.com/podhmo/zuru/pull/80)。
   - [x] **E2: embedded stdlib を見積もる** — 実際に使われる source-only stdlib package の集合と埋め込み時のバイナリサイズを測る。
   - [x] **E3: run 出力量を計測する** — 代表的な run について全量 JSONL、要約、`show --failed` のバイト数とトークン数を比較する。
+  - [ ] **E3 に failure digest size boundary を追加する** — 大きな stderr、大量の失敗、長い行で digest の byte cap と truncation marker を測り、上限を決める。証拠: [PR #77 review](https://github.com/podhmo/zuru/pull/77)。
+  - [ ] **E3 で failure-context selection を比較する** — 現行の失敗 span subtree と、失敗 leaf + ancestor identity-only selection を同じ fixture で測り、cause stderr を保ちながら成功 sibling output を除外できるかを確認する。証拠: [PR #78 review](https://github.com/podhmo/zuru/pull/78)。
   - [x] **E4: in-process delegation の前提を検証する** — minigo で task 単位の virtual cwd が実現できるか、non-main package の Taskfile を直接実行できるかを確認する。
+  - [ ] **E4 に parallel sibling cwd isolation test を追加する** — 異なる directory の並列 sibling が同名 relative path を読み書きしても混線せず、親の cwd も変わらないことを upstream API 評価の基準にする。証拠: [PR #85 review](https://github.com/podhmo/zuru/pull/85)。
   - [x] **E5: graph 作成モードの成立度を測る** — `examples/` の Taskfile で「依存は先頭で宣言」規約がどれだけ自然に満たされるか、graph 作成モードで見落とす依存を確認する。
+  - [ ] **E5 に unwind prototype comparison を追加する** — 最初の `Deps` で unwind する試作が実行時依存と `task.F` の actual args のどれを落とすかを同じ入力で比較し、複数宣言を診断するか partial graph と明示するかを決める。証拠: [PR #87 review](https://github.com/podhmo/zuru/pull/87)。
 - [-] **repository maintenance を roadmap scale に合わせる** — 機能追加前に test、experiment、upstream compatibility、design document の管理コストを下げる。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [x] **`cmd/zuru/main_test.go` を分割する** — 約3300行の test を領域ごとの contract test に分け、event schema validation と組み合わせる。
   - [x] **`experiments/` に lifecycle を設ける** — active / promoted / archived を決め、archived になったものは sketch へのリンクだけ残して削除する。
