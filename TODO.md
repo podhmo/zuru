@@ -16,7 +16,7 @@
 - [x] **zuru 自体を dogfooding する** — リポジトリ直下に Taskfile.go を置き、テスト、experiments、examples 検証、release を zuru 自身で回せるようにする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
 - [ ] **run record の retention/deletion policy を決める** — 保存場所、容量使用量の確認方法、実行中 record を壊さない削除手順を決めた上で、保持期間と容量上限を設計する。証拠: [PR #76 review](https://github.com/podhmo/zuru/pull/76)。
 - [ ] **`run_record_path` 移行 guide を release 前に用意する** — `diagnostic_log_path` からの置き換え、成功 run でも record が残ること、record に secret を含み得ることを移行手順に含める。証拠: [PR #79 review](https://github.com/podhmo/zuru/pull/79)。
-- [ ] **CLI→minigo→event→rerun の `[]string` roundtrip を互換確認に追加する** — compact/virtual slice backing の表現差が CLI 入力、event metadata、rerun 復元を往復しても落ちないことを確認する。証拠: [PR #75 review](https://github.com/podhmo/zuru/pull/75)。
+- [x] **CLI→minigo→event→rerun の `[]string` roundtrip を互換確認に追加する** — compact/virtual slice backing の表現差が CLI 入力、event metadata、rerun 復元を往復しても落ちないことを確認する。証拠: [PR #75 review](https://github.com/podhmo/zuru/pull/75)。
 - [x] **schema validation を共通 JSONL test helper に広げる** — 正常系 JSONL test は共通 helper で canonical schema に valid であることを確認し、text format と意図的に壊した入力は対象外にする。証拠: [PR #82 review](https://github.com/podhmo/zuru/pull/82)。
 - [x] **event schema 生成物と emitter coverage の drift を CI で検出する** — 生成した schema から document field list を生成して差分検査し、実際の emitter が出す event 種別と registry の過不足も検出する。証拠: [PR #89 review](https://github.com/podhmo/zuru/pull/89)。
 - [ ] **bare binary distribution checks を CI 化する** — 生成 artifact の link mode と runtime Go toolchain dependency を独立に検査し、bare binary での実行可否を release 前に確認する。証拠: [PR #83 review](https://github.com/podhmo/zuru/pull/83)。
