@@ -78,6 +78,7 @@ canonical source は `internal/events` の event type registry と generated JSO
 | `data.failure_digest[].stderr_tail` | array of string | yes |  |
 | `data.failure_digest[].task` | string | no |  |
 | `data.failure_digest[].type` | string | yes |  |
+| `data.failure_digest_omitted` | integer | no |  |
 | `data.run_record_incomplete` | boolean | no |  |
 | `data.run_record_path` | string | no |  |
 | `data.status` | string | yes |  |

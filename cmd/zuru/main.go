@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	zuruevents "github.com/podhmo/zuru/internal/events"
 	"github.com/podhmo/zuru/internal/runner"
@@ -80,7 +81,12 @@ func writeEventLog(w io.Writer, p []byte) error {
 	return err
 }
 
-const failureDigestStderrLines = 3
+const (
+	failureDigestStderrLines    = 3
+	failureDigestLineBytes      = 512
+	failureDigestMaxBytes       = 8192
+	failureDigestTruncationMark = "… [truncated]"
+)
 
 type failureDigestSpan struct {
 	parent       string
@@ -92,6 +98,11 @@ type failureDigestCollector struct {
 	spans        map[string]*failureDigestSpan
 	stderrBySpan map[string][]string
 	failures     []map[string]any
+}
+
+type failureDigestResult struct {
+	entries        []map[string]any
+	omittedEntries int
 }
 
 func newFailureDigestCollector() *failureDigestCollector {
@@ -191,6 +202,7 @@ func (c *failureDigestCollector) pruneSpans(spanID string) {
 }
 
 func (c *failureDigestCollector) addStderr(spanID, text string) {
+	text = truncateFailureDigestLine(text)
 	seen := map[string]bool{}
 	for id := spanID; id != "" && !seen[id]; id = c.parentSpan(id) {
 		seen[id] = true
@@ -200,6 +212,17 @@ func (c *failureDigestCollector) addStderr(spanID, text string) {
 		}
 		c.stderrBySpan[id] = lines
 	}
+}
+
+func truncateFailureDigestLine(text string) string {
+	if len(text) <= failureDigestLineBytes {
+		return text
+	}
+	cut := failureDigestLineBytes
+	for cut > 0 && cut < len(text) && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + failureDigestTruncationMark
 }
 
 func (c *failureDigestCollector) parentSpan(spanID string) string {
@@ -230,6 +253,34 @@ func (c *failureDigestCollector) entries() []map[string]any {
 		out[i] = copied
 	}
 	return out
+}
+
+func (c *failureDigestCollector) digest() failureDigestResult {
+	entries := c.entries()
+	if len(entries) == 0 {
+		return failureDigestResult{}
+	}
+	total := 2 // JSON array brackets.
+	out := make([]map[string]any, 0, len(entries))
+	omitted := 0
+	for i, entry := range entries {
+		encoded, err := json.Marshal(entry)
+		if err != nil {
+			omitted = len(entries) - i
+			break
+		}
+		entryBytes := len(encoded)
+		if len(out) != 0 {
+			entryBytes++ // JSON comma.
+		}
+		if total+entryBytes > failureDigestMaxBytes {
+			omitted = len(entries) - i
+			break
+		}
+		out = append(out, entry)
+		total += entryBytes
+	}
+	return failureDigestResult{entries: out, omittedEntries: omitted}
 }
 
 func (m *eventMirror) setRunRecord(f eventLogFile) {
@@ -287,7 +338,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 				status, code = "error", 3
 			}
 		}
-		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, mirror.digest.entries(), runRecordPath, runRecordIncomplete, func(_ error, data map[string]any) {
+		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, mirror.digest.digest(), runRecordPath, runRecordIncomplete, func(_ error, data map[string]any) {
 			if mirror.runRecordErr != nil {
 				data["run_record_incomplete"] = true
 			}
@@ -755,7 +806,7 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 	e.Emit("run.start", data)
 }
 
-func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, failureDigest []map[string]any, runRecordPath string, runRecordIncomplete bool, onMirrorError func(error, map[string]any)) int {
+func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, failureDigest failureDigestResult, runRecordPath string, runRecordIncomplete bool, onMirrorError func(error, map[string]any)) int {
 	data := map[string]any{
 		"status":             status,
 		"exit_code":          code,
@@ -764,8 +815,11 @@ func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status st
 		"task_info_count":    taskInfoCount,
 		"command_count":      commandCount,
 	}
-	if len(failureDigest) != 0 {
-		data["failure_digest"] = failureDigest
+	if len(failureDigest.entries) != 0 || failureDigest.omittedEntries != 0 {
+		data["failure_digest"] = failureDigest.entries
+	}
+	if failureDigest.omittedEntries != 0 {
+		data["failure_digest_omitted"] = failureDigest.omittedEntries
 	}
 	if runRecordPath != "" {
 		data["run_record_path"] = runRecordPath

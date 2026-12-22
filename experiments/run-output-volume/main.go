@@ -102,6 +102,60 @@ func Failing() error {
 }
 `
 
+const largeStderrFailureTaskfile = `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// FailLarge writes many stderr lines before failing.
+func FailLarge() error {
+	return task.Sh("for i in $(seq 1 300); do printf 'large stderr line %03d\\n' \"$i\" >&2; done; exit 7")
+}
+`
+
+const longLineFailureTaskfile = `//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// FailLongLine writes one very long stderr line before failing.
+func FailLongLine() error {
+	return task.Sh("for i in $(seq 1 80); do printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' >&2; done; printf '\\n' >&2; exit 7")
+}
+`
+
+func manyFailuresTaskfile(count int) string {
+	var out strings.Builder
+	out.WriteString(`//go:build task
+
+package main
+
+import "github.com/podhmo/zuru/task"
+
+// Default runs many failing dependencies.
+func Default() error {
+	task.Deps(
+`)
+	for i := 0; i < count; i++ {
+		fmt.Fprintf(&out, "\t\ttask.F(Fail%02d),\n", i)
+	}
+	out.WriteString(`	)
+	return nil
+}
+`)
+	for i := 0; i < count; i++ {
+		fmt.Fprintf(&out, `
+// Fail%02d is one independent failing dependency.
+func Fail%02d() error {
+	return task.Sh("printf 'failure %02d detail 1\\nfailure %02d detail 2\\n' >&2; exit 7")
+}
+`, i, i, i, i)
+	}
+	return out.String()
+}
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -129,6 +183,9 @@ func run() error {
 		{name: "success-fanout", task: "Default", taskfile: successTaskfile, wantCode: 0},
 		{name: "command-failure", task: "FailCommand", taskfile: commandFailureTaskfile, wantCode: 1},
 		{name: "noisy-dependency-failure", task: "Default", taskfile: noisyDependencyFailureTaskfile, wantCode: 1},
+		{name: "large-stderr-failure", task: "FailLarge", taskfile: largeStderrFailureTaskfile, wantCode: 1},
+		{name: "long-line-failure", task: "FailLongLine", taskfile: longLineFailureTaskfile, wantCode: 1},
+		{name: "many-failures", task: "Default", taskfile: manyFailuresTaskfile(48), wantCode: 1},
 	}
 	var out []measurement
 	for _, sc := range scenarios {
@@ -167,6 +224,7 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 	}
 	recordPath := ""
 	var summary bytes.Buffer
+	var digestSummary []byte
 	for _, ev := range events {
 		if ev.Type != "run.end" {
 			continue
@@ -175,6 +233,19 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 		recordPath = path
 		summary.Write(ev.Raw)
 		summary.WriteByte('\n')
+		digestData := map[string]any{}
+		if digest, ok := ev.Data["failure_digest"]; ok {
+			digestData["failure_digest"] = digest
+		}
+		if omitted, ok := ev.Data["failure_digest_omitted"]; ok {
+			digestData["failure_digest_omitted"] = omitted
+		}
+		if len(digestData) != 0 {
+			digestSummary, err = json.Marshal(digestData)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if recordPath == "" {
 		return nil, fmt.Errorf("run.end lacks run_record_path")
@@ -206,6 +277,7 @@ func measureScenario(zuru string, sc scenario, encoding *tiktoken.Tiktoken) ([]m
 	return []measurement{
 		measure(sc.name, "full-jsonl-record", record, encoding),
 		measure(sc.name, "terminal-run-end-summary", summary.Bytes(), encoding),
+		measure(sc.name, "failure-digest", digestSummary, encoding),
 		measure(sc.name, "show-failed", showStdout, encoding),
 		measure(sc.name, "quiet-failure-output", quietStdout, encoding),
 	}, nil

@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: failure digest size boundary
+
+**決定:** `run.end.failure_digest` は complete failure log ではなく terminal summary とし、`stderr_tail` の1行 payload を最大512 bytes、serialized digest array を最大8192 bytesに制限する。行の切り詰めは UTF-8 boundary を壊さず `… [truncated]` を付ける。entry が digest byte budget に収まらない場合は完了順の先頭から残し、省略数を `failure_digest_omitted` に入れる。省略後の詳細調査は full run record / `zuru show` に委譲する。
+
+**理由:** failure digest は dependency failure の cause を小さく示すための surface であり、長い stderr 行や大量の independent failure をそのまま複製すると terminal summary が full record に近い大きさになる。E3 の計測では、1行約5KiBの stderr では digest が10,407 bytes、48個の parallel failure では10,654 bytesになり、agent が最初に読む summary として大きすぎた。一方、通常の command failure では200–400 bytes程度なので、8KiB budget は通常の因果情報を残しつつ異常系だけを切り詰められる。
+
+**影響:** `failure_digest` は lossless artifact ではなく、full record が canonical な詳細 source である。machine consumer は `failure_digest_omitted` と `… [truncated]` を incomplete summary の明示 signal として扱える。`stderr_tail` の末尾3行制限と parent span chain への伝播は維持する。schema には additive な `failure_digest_omitted` を追加する。
+
+**証拠:** [run 出力量の計測](../sketch/ja/2026-12-22-run-output-volume.md)
+
 ## 2026-12-22: opt-in fail-fast dependency cancellation is upstream-blocked
 
 **決定:** parallel dependency failure の fail-fast cancellation は現時点では zuru 側の opt-in feature としても実装しない。signal cancellation 用の subprocess tree termination は dependency failure policy に機械的には再利用できるが、それだけでは sibling script goroutine を task-local error attribution を保って止められない。minigo upstream に fatal error propagation と分離された task/process cancellation API が入り、cancelled sibling の `task.end` / `cmd.end` を正しい local outcome として閉じられるようになってから再検討する。
