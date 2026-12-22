@@ -9,6 +9,14 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: run record retention/deletion policy
+
+**決定:** v0.1.0 では run record の retention/deletion を manual とし、zuru は保持期間または容量上限による自動削除を行わない。保存場所は Taskfile directory 配下の `.zuru/runs`、使用量確認は `du` / `find`、削除は実行中 process がないことを operator が確認した上で terminal `run.end` を含む complete record だけを対象にする。incomplete record は実行中または crash/interruption の evidence なので age だけで消さない。project 側 rule がない場合の運用初期値は、30日経過した complete record から削除し、`.zuru/runs` が512 MiBを超えたら rule を見直すこととするが、zuru はこの値を enforce しない。
+
+**理由:** run record は audit、failure investigation、`--rerun-failed` の入力であり、古さや容量だけでは価値を判定できない。一方で output verbatim と secret を含み得るため、zuru が内容を見て機密性を判断することもできない。record lock がない現状で background/implicit deletion を入れると、実行中や参照予定の record を壊す risk の方が大きい。
+
+**影響:** 運用手順は `docs/ja/run-record-retention.md` を canonical とする。将来 prune surface を追加する場合でも explicit command、事前 dry-run/list、complete/incomplete 区別を gate とし、run 時の暗黙削除は行わない。
+
 ## 2026-12-22: cancellation-aware failure retry acceptance criteria
 
 **決定:** fail-fast cancellation や task timeout を再検討するときの共通受け入れ条件を次の通りに固定する。第一に、causal failure と interrupted sibling を区別する。自分の error / timeout で終わった task・command は `status:error` と local error object を持ち、他の failure や cancellation policy によって中断された sibling は `status:cancelled` と cancellation error object を持つ。第二に、開始した `task` / `cmd` span は exact に一度だけ local outcome で閉じ、orphan subprocess を残さない。第三に、`run.end.failure_digest` には causal failure だけを入れ、interrupted sibling を混ぜない。timeout した task 自体は causal failure なので digest に入るが、その timeout や fail-fast policy によって中断された sibling は入らない。第四に、`--rerun-failed` は `status:error` の outermost task だけを選び、cancelled span だけの record からは task を再実行しない。causal failure と cancelled sibling が混ざる record でも cancelled sibling を independent failure として扱わない。第五に、これらの区別は dependency fail-fast と task timeout で同じ event representation を使う。
