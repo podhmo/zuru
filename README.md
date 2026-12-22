@@ -18,7 +18,6 @@ Run the following in an empty directory:
 zuru init
 zuru list
 zuru run
-zuru doctor
 ```
 
 `zuru init` creates a minimal `Taskfile.go`. To add a task, write an exported top-level function with a doc comment.
@@ -36,57 +35,39 @@ func Build() error {
 }
 ```
 
-The working directory at runtime is the directory containing the Taskfile.
+The working directory at runtime is the directory containing the Taskfile. When setup rather than task logic is suspect, run `zuru doctor` before changing the Taskfile.
 
-## Output formats
+## Output and run records
 
 Operational output is JSON Lines (JSONL) by default so agents can consume typed events directly. For interactive use, select the human-oriented text renderer:
 
 ```sh
 zuru run --format text
-ZURU_REPORT_FORMAT=text zuru run
 ```
 
-`--format` overrides `ZURU_REPORT_FORMAT` and may appear before or after the command. Text output is lossy, so machine consumers should use the default JSONL stream. For `zuru run`, JSONL, text, and quiet stdout are projections of the same full event stream stored in the run record.
-
-Machine consumers can retrieve the canonical event JSON Schema from the running binary:
+Text output is lossy, so machine consumers should use the default JSONL stream. Machine consumers can retrieve the canonical event JSON Schema from the running binary:
 
 ```sh
 zuru help events > zuru-events.schema.json
 ```
 
-`zuru list` also emits additive `task.info.data.params_schema` metadata for named `--task-json` parameters. Unnamed parameters and duplicate blank `_` or implementation parameter names are normalized to unique `argN`-style machine names shared by the runner and schema; a single `_` remains usable as `_`.
+Each `zuru run` stores the full JSONL event stream in `.zuru/runs/<run_id>.jsonl` under the Taskfile directory, including runs whose stdout is quiet or text-rendered. zuru does not delete these records automatically. They may contain command or script output verbatim, including secrets; zuru creates `.zuru/runs/.gitignore` to keep them out of git by default and writes records with owner-only permissions.
 
-## Run records
-
-Each `zuru run` stores the full JSONL event stream in `.zuru/runs/<run_id>.jsonl` under the Taskfile directory, including runs whose stdout is quiet or text-rendered. The terminal `run.end` event includes `run_record_path` and, for failed tasks or commands, a compact `failure_digest` with span ids and stderr tails. Records persist after successful runs and may contain command or script output verbatim, including secrets. zuru creates `.zuru/runs/.gitignore` to keep them out of git by default; records are written with owner-only permissions.
-
-Query a stored run without starting a new one:
+Inspect a stored failure without starting a new run:
 
 ```sh
 zuru show last --failed
-zuru show -f subdir/Taskfile.go run-0123456789abcdef --task Build
 ```
 
-Without filters, `zuru show` writes the stored events in their original order. `--task` selects every invocation of that task and its descendant spans; `--failed` selects failure spans from `failure_digest` and their descendant output. When no task or command span failed, `zuru show last --failed` prints nothing. `--format text` renders the same selection lossily for humans.
-
-Rerun the outermost failed task invocations from a stored run, with their typed arguments restored:
+After fixing the underlying cause, failed task invocations can be rerun from the record:
 
 ```sh
 zuru run --rerun-failed last
 ```
 
-`--rerun-failed` cannot be combined with explicit task selection. Without `-f`, it reuses the file set recorded in the source run; explicit `-f` overrides that file set. It starts a fresh run rather than replaying dependency completion state, so dependencies needed by a selected task may run again.
+This starts a fresh run rather than restoring dependency completion state or side effects, so inspect the record and choose the retry scope deliberately. Use `--quiet` only for side-effect-only runs where no consumer needs the realtime stream; successful quiet runs print nothing, and failures point at the retained record.
 
-## Quiet execution
-
-For side-effect-only runs where the realtime JSONL event stream is not consumed, use `--quiet` (or `-q`):
-
-```sh
-zuru run --quiet Build
-```
-
-A successful quiet run prints nothing. Failures print only error diagnostics and the terminal status, with a path to the retained full JSONL run record for `zuru show`. Run records may contain command output verbatim, including secrets. Use the default mode for interactive debugging or realtime machine consumers.
+Detailed flags, filtering rules, and output-mode precedence are in `zuru help --long`. Executable examples focus on the realtime-versus-stored decision and failure recovery workflow.
 
 ## Help and version
 
@@ -96,7 +77,7 @@ zuru help --long
 zuru version
 ```
 
-Help is always plain text: compact by default, with execution model, tracing, composition, runtime, API, tooling, and version details in `--long`. Version output follows the selected report format.
+Command help is plain text: compact by default, with execution model, tracing, composition, runtime, API, tooling, and version details in `--long`. `zuru help events` is the JSON Schema exception.
 
 ## Taskfile API
 
@@ -125,7 +106,7 @@ go run ./cmd/zuru run Release:v0.0.0-dev
 
 ## Documents
 
-- [examples](examples/) — executable demos for core Taskfile and JSONL event features
+- [examples](examples/) — executable demos organized by learning goal
 - [examples site](https://podhmo.github.io/zuru/) — rendered examples with captured text output
 - [run record migration guide](docs/run-record-migration.md) — `diagnostic_log_path` to `run_record_path` migration
 - [design.md](docs/ja/design.md) — current requirements and specification

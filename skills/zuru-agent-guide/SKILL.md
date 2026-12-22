@@ -19,7 +19,6 @@ In an empty project directory:
 zuru init
 zuru list
 zuru run
-zuru doctor
 ```
 
 `zuru init` writes a representative starter `Taskfile.go`. Use `zuru list`
@@ -27,9 +26,9 @@ before `zuru run`; exact command inventory and output rules live in `zuru help`
 and `zuru help --long`. Agents should consume the default JSONL stream rather
 than the human-oriented text renderer.
 
-For editor and type-check issues, run `zuru doctor` before inventing editor
-configuration. The runtime/module/tooling boundary is in `zuru help --long`;
-do not duplicate it here.
+For setup, editor, or type-check issues, run `zuru doctor`
+before inventing configuration. The runtime/module/tooling boundary is in
+`zuru help --long`; do not duplicate it here.
 
 ## Choose the use case first
 
