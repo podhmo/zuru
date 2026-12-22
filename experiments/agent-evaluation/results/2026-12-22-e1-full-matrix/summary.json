@@ -1,0 +1,359 @@
+{
+  "measurement_revision": "8b06e27d57f5a9917761aa4213c938b6bc38d4d4",
+  "model": "sarashina3.2-mini-thinking",
+  "reasoning_effort": "medium",
+  "rows": 72,
+  "expected_rows": 72,
+  "expected_cases": [
+    "a-onboarding",
+    "b-typed-invocation",
+    "c-dependency-failure",
+    "d-subprocess-stderr",
+    "e-filesystem-effect",
+    "f-multi-file-loading",
+    "g-observability-attribution",
+    "h-record-replay-fixture",
+    "h-rerun-failed-child-selection",
+    "h-rerun-failed-parent-scope",
+    "h-rerun-failed-successful-sibling",
+    "i-lifecycle-sibling"
+  ],
+  "conditions": {
+    "run-store": {
+      "rows": 36,
+      "success_at1_count": 29,
+      "success_at1": 0.8055555555555556,
+      "success_within3_count": 33,
+      "success_within3": 0.9166666666666666,
+      "mean_attempts_to_success": 1.121212121212121,
+      "mean_total_tokens": 77555.36111111111,
+      "total_tokens_missing": 0,
+      "mean_input_tokens": 74293.02777777778,
+      "mean_output_tokens": 3262.3333333333335,
+      "cached_input_tokens_missing": 36,
+      "mean_zuru_output_bytes_in_context": 14401.138888888889,
+      "zuru_output_bytes_missing": 0,
+      "mean_oracle_feedback_bytes_in_context": 802.5277777777778,
+      "mean_duration_ms": 60783.333333333336,
+      "error_count": 0,
+      "error_kinds": {},
+      "revisions": {
+        "zuru_revision": [
+          "8b06e27d57f5a9917761aa4213c938b6bc38d4d4"
+        ],
+        "agent_adapter_revision": [
+          "8b06e27d57f5a9917761aa4213c938b6bc38d4d4"
+        ],
+        "case_set_revision": [
+          "8b06e27d57f5a9917761aa4213c938b6bc38d4d4"
+        ]
+      },
+      "revision_match_expected": true,
+      "missing_cases": [],
+      "bad_episode_counts": {},
+      "duplicate_episode_keys": [],
+      "by_case": {
+        "a-onboarding": {
+          "episodes": 3,
+          "success_at1": 2,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1.3333333333333333,
+          "mean_total_tokens": 174372,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 20108.666666666668,
+          "mean_duration_ms": 70260.66666666667,
+          "errors": 0
+        },
+        "b-typed-invocation": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 48308,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 9079,
+          "mean_duration_ms": 35855,
+          "errors": 0
+        },
+        "c-dependency-failure": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 38929,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 11466.666666666666,
+          "mean_duration_ms": 29596.333333333332,
+          "errors": 0
+        },
+        "d-subprocess-stderr": {
+          "episodes": 3,
+          "success_at1": 0,
+          "success_within3": 0,
+          "mean_attempts_to_success": null,
+          "mean_total_tokens": 223309,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 40416,
+          "mean_duration_ms": 167673,
+          "errors": 0
+        },
+        "e-filesystem-effect": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 48859.333333333336,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 5778.666666666667,
+          "mean_duration_ms": 42904,
+          "errors": 0
+        },
+        "f-multi-file-loading": {
+          "episodes": 3,
+          "success_at1": 0,
+          "success_within3": 3,
+          "mean_attempts_to_success": 2,
+          "mean_total_tokens": 218693.66666666666,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 31885,
+          "mean_duration_ms": 217194,
+          "errors": 0
+        },
+        "g-observability-attribution": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 20912.333333333332,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 7502.666666666667,
+          "mean_duration_ms": 21292.666666666668,
+          "errors": 0
+        },
+        "h-record-replay-fixture": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 14432,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 4219.333333333333,
+          "mean_duration_ms": 19488,
+          "errors": 0
+        },
+        "h-rerun-failed-child-selection": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 48048.333333333336,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 10461.666666666666,
+          "mean_duration_ms": 36921,
+          "errors": 0
+        },
+        "h-rerun-failed-parent-scope": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 41007.333333333336,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 12301.333333333334,
+          "mean_duration_ms": 30057,
+          "errors": 0
+        },
+        "h-rerun-failed-successful-sibling": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 35528,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 11566.333333333334,
+          "mean_duration_ms": 38987.333333333336,
+          "errors": 0
+        },
+        "i-lifecycle-sibling": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 18265.333333333332,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 8028.333333333333,
+          "mean_duration_ms": 19171,
+          "errors": 0
+        }
+      }
+    },
+    "stdout-only": {
+      "rows": 36,
+      "success_at1_count": 28,
+      "success_at1": 0.7777777777777778,
+      "success_within3_count": 30,
+      "success_within3": 0.8333333333333334,
+      "mean_attempts_to_success": 1.0666666666666667,
+      "mean_total_tokens": 92775.5,
+      "total_tokens_missing": 0,
+      "mean_input_tokens": 89008.33333333333,
+      "mean_output_tokens": 3767.1666666666665,
+      "cached_input_tokens_missing": 36,
+      "mean_zuru_output_bytes_in_context": 17227.13888888889,
+      "zuru_output_bytes_missing": 0,
+      "mean_oracle_feedback_bytes_in_context": 508.5,
+      "mean_duration_ms": 59152.805555555555,
+      "error_count": 0,
+      "error_kinds": {},
+      "revisions": {
+        "zuru_revision": [
+          "8b06e27d57f5a9917761aa4213c938b6bc38d4d4"
+        ],
+        "agent_adapter_revision": [
+          "8b06e27d57f5a9917761aa4213c938b6bc38d4d4"
+        ],
+        "case_set_revision": [
+          "8b06e27d57f5a9917761aa4213c938b6bc38d4d4"
+        ]
+      },
+      "revision_match_expected": true,
+      "missing_cases": [],
+      "bad_episode_counts": {},
+      "duplicate_episode_keys": [],
+      "by_case": {
+        "a-onboarding": {
+          "episodes": 3,
+          "success_at1": 2,
+          "success_within3": 2,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 259980,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 33599.666666666664,
+          "mean_duration_ms": 135482.33333333334,
+          "errors": 0
+        },
+        "b-typed-invocation": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 46356.333333333336,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 7143,
+          "mean_duration_ms": 63829.333333333336,
+          "errors": 0
+        },
+        "c-dependency-failure": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 41541.666666666664,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 11496.666666666666,
+          "mean_duration_ms": 28128.666666666668,
+          "errors": 0
+        },
+        "d-subprocess-stderr": {
+          "episodes": 3,
+          "success_at1": 1,
+          "success_within3": 1,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 216535,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 40273,
+          "mean_duration_ms": 119639.33333333333,
+          "errors": 0
+        },
+        "e-filesystem-effect": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 35655.666666666664,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 4943,
+          "mean_duration_ms": 29393,
+          "errors": 0
+        },
+        "f-multi-file-loading": {
+          "episodes": 3,
+          "success_at1": 1,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1.6666666666666667,
+          "mean_total_tokens": 233035.66666666666,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 34919.666666666664,
+          "mean_duration_ms": 111349,
+          "errors": 0
+        },
+        "g-observability-attribution": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 15711.666666666666,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 6579,
+          "mean_duration_ms": 14926,
+          "errors": 0
+        },
+        "h-record-replay-fixture": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 20839.666666666668,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 5747.666666666667,
+          "mean_duration_ms": 24463.666666666668,
+          "errors": 0
+        },
+        "h-rerun-failed-child-selection": {
+          "episodes": 3,
+          "success_at1": 2,
+          "success_within3": 2,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 57769.333333333336,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 15646,
+          "mean_duration_ms": 47261,
+          "errors": 0
+        },
+        "h-rerun-failed-parent-scope": {
+          "episodes": 3,
+          "success_at1": 2,
+          "success_within3": 2,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 72937,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 19025,
+          "mean_duration_ms": 56020.333333333336,
+          "errors": 0
+        },
+        "h-rerun-failed-successful-sibling": {
+          "episodes": 3,
+          "success_at1": 2,
+          "success_within3": 2,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 90427.66666666667,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 19310.333333333332,
+          "mean_duration_ms": 54504,
+          "errors": 0
+        },
+        "i-lifecycle-sibling": {
+          "episodes": 3,
+          "success_at1": 3,
+          "success_within3": 3,
+          "mean_attempts_to_success": 1,
+          "mean_total_tokens": 22516.333333333332,
+          "total_tokens_missing": 0,
+          "mean_zuru_output_bytes_in_context": 8042.666666666667,
+          "mean_duration_ms": 24837,
+          "errors": 0
+        }
+      }
+    }
+  }
+}

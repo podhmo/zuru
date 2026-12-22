@@ -2,13 +2,9 @@
 
 ## To Be Implemented
 
+- [ ] **`d-subprocess-stderr` case の hidden oracle ambiguity を直して再測定する** — prompt は `generated.txt` を生成することだけを要求するが、oracle は内容完全一致 `generated` を要求する。`generated ready` log は初期 Taskfile にある既存挙動だが、exact content は prompt から導けない。prompt に exact content/log 保持を明示するか、oracle を存在と既存 check 保持だけに緩め、修正後の case set revision で full matrix を再測定し、新旧 measurement を混ぜない。証拠: [E1 full matrix measurement](docs/sketch/ja/2026-12-22-e1-full-matrix.md)。
+- [ ] **E1 adapter の retry observability を追加する** — transient 429/5xx、Retry-After wait、retry count を episode metrics または adapter diagnostics に残し、rate limit が measurement time/token に混入したかを rows から判定できるようにする。証拠: [E1 full matrix measurement](docs/sketch/ja/2026-12-22-e1-full-matrix.md)。
 - [ ] **minigo filesystem effect hook / file facade に zuru を移行する** — [minigo#1570](https://github.com/podhmo/minigo/issues/1570) で upstream hook/facade が入ったら、returned handle method coverage を zuru facade duplicate なしに取得し、selected package-level patch の削除可否を検証する。raw fd / `SyscallConn` 経由は complete capture 対象にしない。証拠: [file handle effect boundary の比較](docs/sketch/ja/2026-12-20-file-handle-effect-boundary.md)。
-- [x] **E1 agent adapter を実装する** — measurement protocol に従って case prompt、workspace、oracle validation、provider reported token usage、context injection bytes、attempts を記録する generic adapter interface を作る。zuru-mcp-adoption と runtime contract の判断入力に使う。証拠: [agent measurement protocol](docs/sketch/ja/2026-12-22-agent-evaluation-protocol.md)、[open questions investigation](docs/sketch/ja/2026-12-22-open-questions-investigation.md)。
-- [x] **`run` subcommandでもhelp aliasを受理する** — `zuru run --help` / `-h` は hidden help alias として plain text helpへ寄せるか、designのalias scopeをtop-level invocationに限定すると明確化する。現行は `unknown flag --help` の JSONL usage errorで exit 2 になる。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
-- [x] **agent evaluation harnessの`-work`再利用をfreshにする** — 同じ`-work`で再実行するとcase workspaceを削除せずoverlayだけするため、rerun-failed casesでは前回stateが残り初期失敗を再現できない。workspaceを再作成するか、既存workspaceでは明示的にerrorにする。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
-- [x] **design.mdのrun record retention文を修正する** — `対象外とする v0.1.0 の retention` と文が接続し、句点が欠けている。retention policyの責務が分かる最小修正を入れる。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
-- [-] **E1 provider adapterでrun store measurementを実行する** — Sarashina concrete adapter と `c-dependency-failure` 1 episode smoke は済み。残りは protocol どおり A–I 全12 cases × 2 conditions × 3 episodes の full matrix measurement を日本国内 network から実行し、raw rows/reportを残す。証拠: [agent measurement protocol](docs/sketch/ja/2026-12-22-agent-evaluation-protocol.md)、[Sarashina smoke measurement](docs/sketch/ja/2026-12-22-e1-sarashina-smoke.md)。
-- [x] **active experiment modulesをvalidation workflowでtestする** — root の `go test ./...` は nested module を対象にしないため、agent-evaluation を含む experiments の compile/test が CI で保証されない。validation workflow に experiment module loop を追加するか、active experiment validation の対象範囲を `experiments/README.md` と揃える。
 
 ## Roadmap
 

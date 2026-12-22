@@ -1,0 +1,23 @@
+[
+  {
+    "schema_version": 1,
+    "case": "c-dependency-failure",
+    "matrix": "C",
+    "condition": "stdout-only",
+    "model": "sarashina3.2-mini-thinking",
+    "episode": 1,
+    "success": true,
+    "attempts_to_success": 1,
+    "attempts": 1,
+    "input_tokens": 48246,
+    "output_tokens": 1677,
+    "cached_input_tokens": null,
+    "total_tokens": 49923,
+    "zuru_output_bytes_in_context": 14943,
+    "oracle_feedback_bytes_in_context": 0,
+    "duration_ms": 27516,
+    "zuru_revision": "8b06e27d57f5a9917761aa4213c938b6bc38d4d4",
+    "agent_adapter_revision": "8b06e27d57f5a9917761aa4213c938b6bc38d4d4",
+    "case_set_revision": "8b06e27d57f5a9917761aa4213c938b6bc38d4d4"
+  }
+]

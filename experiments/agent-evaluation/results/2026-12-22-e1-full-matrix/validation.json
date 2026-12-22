@@ -1,0 +1,230 @@
+[
+  {
+    "id": "a-onboarding",
+    "matrix": "A",
+    "pass": true,
+    "checks": [
+      {
+        "name": "run",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/a-onboarding"
+  },
+  {
+    "id": "b-typed-invocation",
+    "matrix": "B",
+    "pass": true,
+    "checks": [
+      {
+        "name": "typed-invocation",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/b-typed-invocation"
+  },
+  {
+    "id": "c-dependency-failure",
+    "matrix": "C",
+    "pass": true,
+    "checks": [
+      {
+        "name": "dependency-run",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/c-dependency-failure"
+  },
+  {
+    "id": "d-subprocess-stderr",
+    "matrix": "D",
+    "pass": true,
+    "checks": [
+      {
+        "name": "subprocess-run",
+        "pass": true,
+        "exit": 0
+      },
+      {
+        "name": "generated-file",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/d-subprocess-stderr"
+  },
+  {
+    "id": "e-filesystem-effect",
+    "matrix": "E",
+    "pass": true,
+    "checks": [
+      {
+        "name": "filesystem-run",
+        "pass": true,
+        "exit": 0
+      },
+      {
+        "name": "result-content",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/e-filesystem-effect"
+  },
+  {
+    "id": "f-multi-file-loading",
+    "matrix": "F",
+    "pass": true,
+    "checks": [
+      {
+        "name": "multi-file-run",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/f-multi-file-loading"
+  },
+  {
+    "id": "g-observability-attribution",
+    "matrix": "G",
+    "pass": true,
+    "checks": [
+      {
+        "name": "answer-file",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/g-observability-attribution"
+  },
+  {
+    "id": "h-record-replay-fixture",
+    "matrix": "H",
+    "pass": true,
+    "checks": [
+      {
+        "name": "replay-run",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/h-record-replay-fixture"
+  },
+  {
+    "id": "h-rerun-failed-child-selection",
+    "matrix": "H",
+    "pass": true,
+    "setup": [
+      {
+        "name": "initial-failing-run",
+        "pass": true,
+        "exit": 1
+      }
+    ],
+    "solution_steps": [
+      {
+        "name": "retry-failed-child",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "checks": [
+      {
+        "name": "prepare-not-repeated",
+        "pass": true,
+        "exit": 0
+      },
+      {
+        "name": "child-retried",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/h-rerun-failed-child-selection"
+  },
+  {
+    "id": "h-rerun-failed-parent-scope",
+    "matrix": "H",
+    "pass": true,
+    "setup": [
+      {
+        "name": "initial-failing-run",
+        "pass": true,
+        "exit": 1
+      }
+    ],
+    "solution_steps": [
+      {
+        "name": "rerun-outermost-failure",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "checks": [
+      {
+        "name": "answer-file",
+        "pass": true,
+        "exit": 0
+      },
+      {
+        "name": "parent-retried",
+        "pass": true,
+        "exit": 0
+      },
+      {
+        "name": "prepare-idempotent",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/h-rerun-failed-parent-scope"
+  },
+  {
+    "id": "h-rerun-failed-successful-sibling",
+    "matrix": "H",
+    "pass": true,
+    "setup": [
+      {
+        "name": "initial-failing-run",
+        "pass": true,
+        "exit": 1
+      }
+    ],
+    "solution_steps": [
+      {
+        "name": "retry-failed-child",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "checks": [
+      {
+        "name": "sibling-not-repeated",
+        "pass": true,
+        "exit": 0
+      },
+      {
+        "name": "child-retried",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/h-rerun-failed-successful-sibling"
+  },
+  {
+    "id": "i-lifecycle-sibling",
+    "matrix": "I",
+    "pass": true,
+    "checks": [
+      {
+        "name": "answer-file",
+        "pass": true,
+        "exit": 0
+      }
+    ],
+    "workspace": "/tmp/zuru-e1-full.G3b6mn/work/validation/i-lifecycle-sibling"
+  }
+]
