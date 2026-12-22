@@ -9,6 +9,16 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: opt-in fail-fast dependency cancellation is upstream-blocked
+
+**決定:** parallel dependency failure の fail-fast cancellation は現時点では zuru 側の opt-in feature としても実装しない。signal cancellation 用の subprocess tree termination は dependency failure policy に機械的には再利用できるが、それだけでは sibling script goroutine を task-local error attribution を保って止められない。minigo upstream に fatal error propagation と分離された task/process cancellation API が入り、cancelled sibling の `task.end` / `cmd.end` を正しい local outcome として閉じられるようになってから再検討する。
+
+**理由:** fail-fast prototype では process group kill と command cancellation により shell/direct subprocess を約216msで終えられたが、`SlowDep` の `task.end` error message が自分の cancelled command ではなく先に失敗した dependency の command error に上書きされた。速度のために wrong attribution を出すと、zuru の observability contract を壊す。partial write を rollback できない trusted task code を中断する意味も限定的なので、誤った event streamを出す opt-inを提供しない。
+
+**影響:** graceful drain は引き続き唯一の dependency failure semantics であり、default と opt-in の分岐は設けない。subprocess tree cancellation は SIGINT/SIGTERM など run cancellation 専用の mechanism として維持する。fail-fast を再開するときは zuru 側の scheduling flag ではなく、minigo の cancellation/error attribution design から始める。task timeout を設計する場合も同じ attribution 要件を引き継ぐ。
+
+**証拠:** [parallel dependency failure semantics の比較](../sketch/ja/2026-12-20-dependency-failure-semantics.md)
+
 ## 2026-12-22: experiments have an explicit lifecycle
 
 **決定:** `experiments/` には active な module だけを残す。experiment は active / promoted / archived の lifecycle を持ち、結果が product behavior や contract test に移ったものは promoted、採用せず終了したものは archived とする。promoted / archived になった module は削除し、evidence は sketch report へのリンクだけを `experiments/README.md` に残す。削除済み experiment の正確な再現が必要な場合は git history から回復する。
