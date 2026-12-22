@@ -61,6 +61,22 @@ go build -o /tmp/zuru ./cmd/zuru
 | filesystem effects | returned handle coverage の final owner である minigo hook/facade は upstream 未提供 | zuru は selected package-level mutator coverage の interim patch を維持する必要がある |
 | agent measurement | generic adapter がなく、この環境の利用可能な secret にも LLM/provider API key がなかった | token usage を使った MCP/run-store comparison を開始できない |
 
+### minigo関連の仕分け
+
+今回のTODO消化とopen questions調査で、minigoの新規 correctness bug は再現しなかった。zuru側から見えたupstream依存は主に既存issueか、既に判断済みの制約だった。
+
+| item | 状態 | 今回の扱い |
+| --- | --- | --- |
+| builtin `print` / `println` capture ([#1566](https://github.com/podhmo/minigo/issues/1566)) | closed | 既存の修正済み issue |
+| engine-controlled stderr ([#1567](https://github.com/podhmo/minigo/issues/1567)) | open | zuruのembedder-side facadeで成立するため immediate blocker ではない |
+| output execution identity ([#1568](https://github.com/podhmo/minigo/issues/1568)) | closed | zuruのoutput attributionで利用済み |
+| logical load/init tracing hook ([#1569](https://github.com/podhmo/minigo/issues/1569)) | open | deferred observability scopeとして既に判断済み |
+| filesystem effect interception hook ([#1570](https://github.com/podhmo/minigo/issues/1570)) | open | zuruのfile facade migrationが待っている既存のupstream design gap |
+| int64 conversion width ([PR #1575](https://github.com/podhmo/minigo/pull/1575)) | merged | 既存の修正済み defect |
+| Go command runtime dependency ([#1578](https://github.com/podhmo/minigo/issues/1578)) | closed | zuruはpartial bare-binary runtime contract側を確認した |
+
+新たに明確化したのは correctness bug ではなく設計制約である。`resolve.Resolver` / `GoScanResolver` は package を real filesystem directory/file list として返し、embedded FSを直接渡す抽象はない。また `NewEngine` は default resolver constructionを行い、`WithResolver` はその後の置き換えである。zuruが curated embedded stdlib を選ぶ場合のupstream integration costにはなるが、v0.1.0ではreadable GOROOT requirementを残す推奨なので、現時点ではminigo issueではなくzuru側の調査 evidenceに留める。
+
 ### 運用面の迂回・制限
 
 - lower stack branch に commit を足した後、upper branch の local ancestry には自動で入らず、最終的に podhmo が force-push で stack branch を linearize した。GitHub stack 自体は成立していたが、local verification と追加差分作成では旧 ancestry を見る危険があった。
