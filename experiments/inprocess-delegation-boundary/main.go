@@ -109,7 +109,7 @@ func measureDirectNonMain(zuru string) (int, bool, error) {
 	if err := os.WriteFile(taskfile, []byte(nonMainTaskfile), 0644); err != nil {
 		return -1, false, err
 	}
-	cmd := exec.Command(zuru, "run", "-f", taskfile, "Build")
+	cmd := exec.Command(zuru, "--format=jsonl", "run", "-f", taskfile, "Build")
 	cmd.Dir = dir
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
