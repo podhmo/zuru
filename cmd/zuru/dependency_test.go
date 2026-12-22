@@ -491,4 +491,12 @@ func Default() { task.Deps(Dep) }
 	if _, ok := runEnd.Data["failure_digest"]; ok {
 		t.Fatalf("cancelled run should omit failure_digest: %#v", runEnd.Data)
 	}
+
+	code, rerunEvents := runCLI(t, "run", "-f", filepath.Join(dir, "Taskfile.go"), "--rerun-failed", "last")
+	if code != 0 {
+		t.Fatalf("rerun cancelled record exit code = %d: %#v", code, rerunEvents)
+	}
+	if got := len(eventsOfType(rerunEvents, "task.start")); got != 0 {
+		t.Fatalf("cancelled task should not be rerun: %#v", eventsOfType(rerunEvents, "task.start"))
+	}
 }
