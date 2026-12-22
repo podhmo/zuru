@@ -1,0 +1,23 @@
+[
+  {
+    "schema_version": 1,
+    "case": "c-dependency-failure",
+    "matrix": "C",
+    "condition": "run-store",
+    "model": "sarashina3.2-mini-thinking",
+    "episode": 1,
+    "success": true,
+    "attempts_to_success": 1,
+    "attempts": 1,
+    "input_tokens": 30539,
+    "output_tokens": 2073,
+    "cached_input_tokens": null,
+    "total_tokens": 32612,
+    "zuru_output_bytes_in_context": 11229,
+    "oracle_feedback_bytes_in_context": 0,
+    "duration_ms": 36167,
+    "zuru_revision": "b73c4f86160c1e566ea2589110e7d9a2df959f96",
+    "agent_adapter_revision": "b73c4f86160c1e566ea2589110e7d9a2df959f96",
+    "case_set_revision": "b73c4f86160c1e566ea2589110e7d9a2df959f96"
+  }
+]
