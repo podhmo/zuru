@@ -8,7 +8,7 @@
 - **promoted**: the result became product behavior or contract tests. Remove the experiment module in the same change that retires it; keep the evidence as a sketch report linked below.
 - **archived**: the investigation is closed without product adoption. Remove the experiment module; keep the evidence as a sketch report linked below.
 
-Terminal experiments are intentionally not kept as dead code. Their removal is part of the repository history, so an old module can be recovered from git when exact reproduction is needed. When retiring an experiment, add a module snapshot permalink at a commit before removal to its table entry.
+Terminal experiments are intentionally not kept as dead code. Their removal is part of the repository history, so an old module can be recovered from git when exact reproduction is needed. When retiring an experiment, add a module snapshot permalink at a commit before removal to its table entry. When a decision closes an experiment's question, update this list in the same change: retire the module, or rewrite the live question to the remaining condition when it is intentionally kept for a future upstream or product trigger.
 
 ## Active experiments
 
