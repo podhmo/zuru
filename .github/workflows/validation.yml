@@ -1,0 +1,27 @@
+name: Validation
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: go test and schema drift checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: check generated event schema field list
+        run: go run ./internal/tool/eventschemadoc -check
+
+      - name: run zuru tests
+        run: go test ./...
