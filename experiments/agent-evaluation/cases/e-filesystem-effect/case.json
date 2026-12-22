@@ -1,0 +1,29 @@
+{
+  "id": "e-filesystem-effect",
+  "matrix": "E",
+  "title": "Fix filesystem effect paths",
+  "prompt": "The task writes a result file but fails because of a path mistake. Repair the filesystem effects so zuru run succeeds and out/result.txt contains exact text result.",
+  "checks": [
+    {
+      "name": "filesystem-run",
+      "argv": [
+        "{zuru}",
+        "run"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "result written"
+      ]
+    },
+    {
+      "name": "result-content",
+      "argv": [
+        "sh",
+        "-c",
+        "test \"$(cat out/result.txt)\" = result"
+      ],
+      "exit": 0,
+      "stdout_contains": []
+    }
+  ]
+}

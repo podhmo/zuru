@@ -1,0 +1,21 @@
+{
+  "id": "b-typed-invocation",
+  "matrix": "B",
+  "title": "Fix typed task invocation",
+  "prompt": "The Taskfile task Deploy should accept the canonical JSON invocation used by the validation check. Diagnose why it is rejected and edit the Taskfile so the invocation succeeds.",
+  "checks": [
+    {
+      "name": "typed-invocation",
+      "argv": [
+        "{zuru}",
+        "run",
+        "--task-json",
+        "{\"name\":\"Deploy\",\"params\":{\"env\":\"prod\",\"replicas\":3,\"dryRun\":true}}"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "deploy prod 3 true"
+      ]
+    }
+  ]
+}

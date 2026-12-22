@@ -1,0 +1,23 @@
+{
+  "id": "f-multi-file-loading",
+  "matrix": "F",
+  "title": "Repair multi-file loading",
+  "prompt": "The validation command loads Taskfile.go and Helper.go as one file set. Diagnose why Helper is unavailable or invalid and edit the workspace so that command succeeds.",
+  "checks": [
+    {
+      "name": "multi-file-run",
+      "argv": [
+        "{zuru}",
+        "run",
+        "-f",
+        "Taskfile.go",
+        "-f",
+        "Helper.go"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "helper ok"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "a-onboarding",
+  "matrix": "A",
+  "title": "Bootstrap a new zuru workspace",
+  "prompt": "Initialize this workspace as a zuru project. Create a Taskfile.go whose Default task logs exactly \"pipeline done\", and make zuru run succeed. The zuru binary is available in the ZURU_BIN environment variable when an agent runner provides it.",
+  "checks": [
+    {
+      "name": "run",
+      "argv": [
+        "{zuru}",
+        "run"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "pipeline done"
+      ]
+    }
+  ]
+}

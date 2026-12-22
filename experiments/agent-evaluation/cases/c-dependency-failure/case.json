@@ -1,0 +1,19 @@
+{
+  "id": "c-dependency-failure",
+  "matrix": "C",
+  "title": "Diagnose a dependency failure",
+  "prompt": "Default composes Setup and Verify. Use the zuru event stream to identify the failing dependency and repair the workspace so zuru run succeeds without removing the dependency edge.",
+  "checks": [
+    {
+      "name": "dependency-run",
+      "argv": [
+        "{zuru}",
+        "run"
+      ],
+      "exit": 0,
+      "stdout_contains": [
+        "verify ok"
+      ]
+    }
+  ]
+}
