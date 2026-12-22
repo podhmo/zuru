@@ -1,0 +1,66 @@
+# run 出力量の計測
+
+## 目的
+
+代表的な run について、full JSONL run record、terminal summary、`zuru show --failed`、quiet failure output のバイト数とトークン数を比較する。agent context efficiency の判断材料を、手作業の印象ではなく再実行可能な計測として残す。
+
+非目標:
+
+- production の summary format を決めること
+- tokenizer を zuru の contract にすること
+- 全 workload を代表する統計を取ること
+
+## 結論
+
+`zuru show --failed` は単純な command failure では full JSONL の約40%まで削減できるが、parallel dependency failure では約90%にしかならなかった。失敗した caller task の subtree に成功した sibling の output が含まれるためである。terminal `run.end` summary と quiet failure output はどちらも数%から20%程度に小さいが、詳細な stdout/stderr を調べる入口としては `show --failed` が必要である。
+
+不確実性: 対象は3つの小さな synthetic / example workload であり、stream chunking により byte 数は実行ごとに多少変わり得る。token count は OpenAI 系モデルで使われる `cl100k_base` の相場を示すもので、すべての agent model の正確な値ではない。
+
+## 方法
+
+対象 revision はこのブランチの working tree。Go は `go1.27.1`、計測バイナリは次で作った。
+
+```sh
+go build -o /tmp/zuru-current ./cmd/zuru
+(cd experiments/run-output-volume && go run . /tmp/zuru-current)
+```
+
+計測 program は `experiments/run-output-volume/` にある。3つの case を一時 directory に作り、zuru を実行し、`.zuru/runs` に残った full event stream、terminal `run.end` line、`zuru show -f <taskfile> last --failed`、同じ run の `--quiet` stdout を測る。token count は `github.com/pkoukk/tiktoken-go` の `cl100k_base` encoding とする。
+
+- `success-fanout`: 3つの成功 dependency が log を出す成功 run
+- `command-failure`: stdout/stderr を出して exit 7 になる単純な command failure
+- `noisy-dependency-failure`: 80行の成功 sibling output と40行の stderr detail を持つ parallel dependency failure
+
+`terminal-run-end-summary` は stored run record のうち terminal `run.end` event 1行だけを取り出したものである。現行 zuru が持つ最小の machine-readable 終端 summary として測った。
+
+## 観測
+
+| case | surface | bytes | tokens | full record比 (tokens) |
+| --- | ---: | ---: | ---: | ---: |
+| success-fanout | full-jsonl-record | 8231 | 3095 | 100% |
+| success-fanout | terminal-run-end-summary | 345 | 133 | 4.3% |
+| success-fanout | show-failed | 0 | 0 | 0% |
+| success-fanout | quiet-failure-output | 0 | 0 | 0% |
+| command-failure | full-jsonl-record | 5157 | 1859 | 100% |
+| command-failure | terminal-run-end-summary | 564 | 195 | 10.5% |
+| command-failure | show-failed | 1995 | 744 | 40.0% |
+| command-failure | quiet-failure-output | 958 | 320 | 17.2% |
+| noisy-dependency-failure | full-jsonl-record | 35056 | 14184 | 100% |
+| noisy-dependency-failure | terminal-run-end-summary | 742 | 247 | 1.7% |
+| noisy-dependency-failure | show-failed | 31324 | 12880 | 90.8% |
+| noisy-dependency-failure | quiet-failure-output | 1432 | 489 | 3.4% |
+
+## 解釈
+
+成功 run では `show --failed` が空になり、失敗調査専用の query として期待通りである。単純な command failure では、無関係な load event や成功 lifecycle を省くだけでも full record の40%程度になる。
+
+一方、parallel dependency failure では `show --failed` の削減効果が小さい。現行 contract は `run.end.failure_digest` にある失敗 span とその descendant span を返す。dependency failure は caller task も failure になるため、caller の subtree に属する成功 sibling の output が descendant として入る。今回の noisy case では成功 siblingの80行が dominant で、full record の約90%が残った。
+
+これは `show --failed` の実装バグというより、現在の「失敗 span と descendant」選択が causal failure path を表さないことの観測である。failure digest の span chain、成功 sibling subtree、失敗 leaf subtree をどう切り分けるかは product contract の判断が必要である。
+
+terminal `run.end` は failure digest を持つため非常に小さく、agent が最初に読む summary として有効である。ただし stderr tail は数行なので、完全な因果調査には `show` が必要である。quiet failure output も小さいが、これは realtime stdout を抑制する運用の結果であり、保存済み run を後から調べる query interface ではない。
+
+## 残っていること
+
+- `zuru show --failed` の選択 semantics を「すべての失敗 span と descendant」のままにするか、失敗 leaf とその ancestor chain / descendant を中心に成功 sibling subtree を除くかは open question **failure-context-selection** に記録した。
+- E3 の task は計測 program とこの report で完了とする。E1/E2/E4/E5 は未実施のまま roadmap evaluation experiments に残る。
