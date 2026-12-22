@@ -33,7 +33,9 @@
 //
 // Replay does not execute the command. It returns the recorded stdout,
 // stderr, and exit code for control flow, but it does not reproduce filesystem
-// or other external side effects of the original subprocess.
+// or other external side effects of the original subprocess. By contrast,
+// zuru run --rerun-failed executes the current Taskfile again, so command and
+// filesystem side effects can recur.
 //
 // # Testing Taskfiles
 //

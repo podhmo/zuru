@@ -919,6 +919,7 @@ Command traces:
   stdin and explicit env are stored only as digests; inherited env is not stored
   stdin digesting is non-consuming and covers unread bytes; non-rewindable streaming stdin is a strict replay error
   replayed commands are not executed; filesystem and other external side effects are not reproduced
+  --rerun-failed is not replay: it executes the current Taskfile again, so side effects can recur
   dry-run returns empty task.Output output, so output-dependent branches can differ from real runs
 
 Composition:
