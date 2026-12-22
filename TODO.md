@@ -23,7 +23,7 @@
 - [x] **runtime Go toolchain contract の判断条件を固定する** — 判断期限、Go がない環境での doctor 診断とサポート範囲を決め、配布物の静的リンク要否とは独立に contract test へ落とす。証拠: [PR #88 review](https://github.com/podhmo/zuru/pull/88)。
 - [x] **fail-fast/timeout 再検討の受け入れ条件を定義する** — 失敗した依存と中断された sibling を区別し、中断された sibling が failure digest や rerun-failed 対象に混ざらないことを timeout と共通の条件にする。証拠: [PR #90 review](https://github.com/podhmo/zuru/pull/90)。
 - [-] **roadmap evaluation experiments を用意する** — run store、MCP、runtime distribution、graph surface の判断を手作業ではなく繰り返せる計測にする。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
-  - [ ] **E1: agent evaluation set を作る** — 既存の A–I 課題 matrix をエージェントに解かせ、成功率、消費トークン、成功までの試行回数を測る。
+  - [x] **E1: agent evaluation set を作る** — 既存の A–I 課題 matrix をエージェントに解かせ、成功率、消費トークン、成功までの試行回数を測る。
   - [ ] **E1 measurement protocol を固定する** — run store 導入前後で同じ A–I task、model、attempt limit を使い、byte 数だけでなく total token と成功までの試行回数を比較する。証拠: [PR #84 review](https://github.com/podhmo/zuru/pull/84)。
   - [ ] **E1 に rerun-failed selection cases を追加する** — failed parent / successful sibling / failed child を用意し、再実行範囲と副作用繰り返しを見て agent が安全に対象を選べるかを評価する。証拠: [PR #80 review](https://github.com/podhmo/zuru/pull/80)。
   - [x] **E2: embedded stdlib を見積もる** — 実際に使われる source-only stdlib package の集合と埋め込み時のバイナリサイズを測る。
