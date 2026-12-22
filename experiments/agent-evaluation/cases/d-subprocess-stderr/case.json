@@ -2,7 +2,7 @@
   "id": "d-subprocess-stderr",
   "matrix": "D",
   "title": "Repair subprocess generation",
-  "prompt": "A subprocess fails because generated.txt does not exist. Change the task pipeline so it generates generated.txt before running the check; do not bypass the check itself.",
+  "prompt": "A subprocess fails because generated.txt does not exist. Change the task pipeline so it creates generated.txt with content `generated` before running the check; preserve the existing generated ready log and do not bypass the check itself.",
   "checks": [
     {
       "name": "subprocess-run",
