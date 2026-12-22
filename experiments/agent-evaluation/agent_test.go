@@ -27,7 +27,7 @@ func (f *fakeAgentAdapter) Attempt(ctx context.Context, req AgentAttemptRequest)
 		OutputTokens:             int64Ptr(1),
 		CachedInputTokens:        int64Ptr(0),
 		TotalTokens:              int64Ptr(int64(req.Attempt + 1)),
-		ZuruOutputBytesInContext: 10,
+		ZuruOutputBytesInContext: int64Ptr(10),
 	}, nil
 }
 
@@ -68,8 +68,8 @@ func TestRunAgentEpisodeAggregatesAttemptsAndMetrics(t *testing.T) {
 	if metrics.TotalTokens == nil || *metrics.TotalTokens != 5 {
 		t.Fatalf("total tokens = %v, want 5", metrics.TotalTokens)
 	}
-	if metrics.ZuruOutputBytesInContext != 20 {
-		t.Fatalf("zuru output bytes = %d, want 20", metrics.ZuruOutputBytesInContext)
+	if metrics.ZuruOutputBytesInContext == nil || *metrics.ZuruOutputBytesInContext != 20 {
+		t.Fatalf("zuru output bytes = %v, want 20", metrics.ZuruOutputBytesInContext)
 	}
 	if metrics.OracleFeedbackBytesInContext == 0 {
 		t.Fatalf("oracle feedback bytes were not measured: %#v", metrics)
@@ -86,6 +86,15 @@ func TestRunAgentEpisodeAggregatesAttemptsAndMetrics(t *testing.T) {
 	}
 	if adapter.requests[0].Prompt != c.Prompt || adapter.requests[0].Workspace == "" {
 		t.Fatalf("attempt request lacks prompt/workspace: %#v", adapter.requests[0])
+	}
+}
+
+func TestOptionalTokenSumIsIncompleteWhenAnyAttemptOmitsValue(t *testing.T) {
+	sum := newOptionalTokenSum()
+	sum.add(int64Ptr(2))
+	sum.add(nil)
+	if got := sum.value(); got != nil {
+		t.Fatalf("incomplete sum = %v, want nil", *got)
 	}
 }
 
@@ -111,7 +120,7 @@ printf '%s' '{"input_tokens":2,"output_tokens":3,"cached_input_tokens":1,"total_
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.TotalTokens == nil || *result.TotalTokens != 5 || result.ZuruOutputBytesInContext != 7 {
+	if result.TotalTokens == nil || *result.TotalTokens != 5 || result.ZuruOutputBytesInContext == nil || *result.ZuruOutputBytesInContext != 7 {
 		t.Fatalf("adapter result mismatch: %#v", result)
 	}
 }

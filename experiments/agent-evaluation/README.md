@@ -34,6 +34,6 @@ go run . \
 }
 ```
 
-Omit token fields the provider does not report; do not estimate them from bytes. The harness aggregates attempts, runs the hidden oracle after each attempt, and sends only check name, exit code, and command output as feedback on the next attempt. `stdout_contains` expectations and solution files are not exposed.
+Omit token fields the provider does not report; do not estimate them from bytes. Omit `zuru_output_bytes_in_context` when the adapter did not measure the zuru output actually injected into the agent context. The harness aggregates attempts, runs the hidden oracle after each attempt, and sends only check name, exit code, and command output as feedback on the next attempt. `stdout_contains` expectations and solution files are not exposed.
 
 The adapter also receives `ZURU_BIN`, `ZURU_CASE`, `ZURU_CONDITION`, `ZURU_WORKSPACE`, `ZURU_EPISODE`, and `ZURU_ATTEMPT` environment variables. Measurement rows follow `docs/sketch/ja/2026-12-22-agent-evaluation-protocol.md`: three episodes per case by default, at most three attempts per episode, ten minutes per attempt, and twenty minutes per episode.

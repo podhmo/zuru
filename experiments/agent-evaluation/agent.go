@@ -46,7 +46,7 @@ type AgentAttemptResult struct {
 	OutputTokens             *int64 `json:"output_tokens,omitempty"`
 	CachedInputTokens        *int64 `json:"cached_input_tokens,omitempty"`
 	TotalTokens              *int64 `json:"total_tokens,omitempty"`
-	ZuruOutputBytesInContext int64  `json:"zuru_output_bytes_in_context"`
+	ZuruOutputBytesInContext *int64 `json:"zuru_output_bytes_in_context,omitempty"`
 }
 
 type episodeMetrics struct {
@@ -63,7 +63,7 @@ type episodeMetrics struct {
 	OutputTokens                 *int64 `json:"output_tokens"`
 	CachedInputTokens            *int64 `json:"cached_input_tokens"`
 	TotalTokens                  *int64 `json:"total_tokens"`
-	ZuruOutputBytesInContext     int64  `json:"zuru_output_bytes_in_context"`
+	ZuruOutputBytesInContext     *int64 `json:"zuru_output_bytes_in_context"`
 	OracleFeedbackBytesInContext int64  `json:"oracle_feedback_bytes_in_context"`
 	DurationMS                   int64  `json:"duration_ms"`
 	ZuruRevision                 string `json:"zuru_revision"`
@@ -151,7 +151,7 @@ func validateAgentAttemptResult(result AgentAttemptResult) error {
 			return fmt.Errorf("agent adapter returned negative %s", item.name)
 		}
 	}
-	if result.ZuruOutputBytesInContext < 0 {
+	if result.ZuruOutputBytesInContext != nil && *result.ZuruOutputBytesInContext < 0 {
 		return fmt.Errorf("agent adapter returned negative zuru_output_bytes_in_context")
 	}
 	return nil
@@ -249,6 +249,7 @@ func runAgentEpisode(ctx context.Context, adapter AgentAdapter, zuruBin string, 
 	}
 
 	tokens := newTokenAggregate()
+	zuruOutputBytes := newOptionalTokenSum()
 	feedback := ""
 	for attempt := 1; attempt <= maxAgentAttempts; attempt++ {
 		if err := episodeCtx.Err(); err != nil {
@@ -280,7 +281,7 @@ func runAgentEpisode(ctx context.Context, adapter AgentAdapter, zuruBin string, 
 			return failAgentEpisode(metrics, started, "attempt %d: %v", attempt, err)
 		}
 		tokens.add(result)
-		metrics.ZuruOutputBytesInContext += result.ZuruOutputBytesInContext
+		zuruOutputBytes.add(result.ZuruOutputBytesInContext)
 
 		checks, pass := runOracleChecks(zuruBin, workspace, c.Checks)
 		if pass {
@@ -291,6 +292,7 @@ func runAgentEpisode(ctx context.Context, adapter AgentAdapter, zuruBin string, 
 		}
 		feedback = oracleFeedback(checks)
 	}
+	metrics.ZuruOutputBytesInContext = zuruOutputBytes.value()
 	metrics.InputTokens = tokens.input.value()
 	metrics.OutputTokens = tokens.output.value()
 	metrics.CachedInputTokens = tokens.cached.value()
