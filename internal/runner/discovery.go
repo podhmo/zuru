@@ -9,20 +9,12 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/podhmo/zuru/internal/events"
 )
 
-type TaskParam struct {
-	Name     string `json:"name"`
-	Type     string `json:"type"`
-	Variadic bool   `json:"variadic,omitempty"`
-}
-
-type TaskInfo struct {
-	Name   string      `json:"name"`
-	Params []TaskParam `json:"params"`
-	Doc    string      `json:"doc,omitempty"`
-	File   string      `json:"file,omitempty"`
-}
+type TaskParam = events.TaskParam
+type TaskInfo = events.TaskInfo
 
 type fileScan struct {
 	Path        string
@@ -82,7 +74,7 @@ func scanFiles(files []string) ([]fileScan, error) {
 				doc, _, _ = strings.Cut(fd.Doc.Text(), "\n")
 				doc = strings.TrimSpace(doc)
 			}
-			s.Tasks = append(s.Tasks, TaskInfo{Name: fd.Name.Name, Params: params, Doc: doc, File: filepath.Base(abs)})
+			s.Tasks = append(s.Tasks, TaskInfo{Name: fd.Name.Name, Params: params, ParamsSchema: events.TaskParamsSchema(params), Doc: doc, File: filepath.Base(abs)})
 		}
 		scans = append(scans, s)
 	}
@@ -113,7 +105,7 @@ func taskShape(ft *ast.FuncType) ([]TaskParam, bool) {
 				return nil, false
 			}
 			if len(f.Names) == 0 {
-				params = append(params, TaskParam{Name: fmt.Sprintf("arg%d", len(params)+1), Type: typ, Variadic: variadic})
+				params = append(params, TaskParam{Type: typ, Variadic: variadic})
 				continue
 			}
 			for _, n := range f.Names {
@@ -138,7 +130,48 @@ func taskShape(ft *ast.FuncType) ([]TaskParam, bool) {
 			return nil, false
 		}
 	}
+	uniqueTaskParamNames(params)
 	return params, true
+}
+
+func uniqueTaskParamNames(params []TaskParam) {
+	blankCount := 0
+	for _, param := range params {
+		if param.Name == "_" {
+			blankCount++
+		}
+	}
+	explicitFirst := map[string]int{}
+	used := map[string]bool{}
+	for i, param := range params {
+		if !isExplicitTaskParamName(param.Name, blankCount) {
+			continue
+		}
+		if _, ok := explicitFirst[param.Name]; !ok {
+			explicitFirst[param.Name] = i
+			used[param.Name] = true
+		}
+	}
+	for i := range params {
+		name := params[i].Name
+		if isExplicitTaskParamName(name, blankCount) && explicitFirst[name] == i {
+			continue
+		}
+		base := fmt.Sprintf("arg%d", i+1)
+		candidate := base
+		for suffix := 2; used[candidate]; suffix++ {
+			candidate = fmt.Sprintf("%s_%d", base, suffix)
+		}
+		params[i].Name = candidate
+		used[candidate] = true
+	}
+}
+
+func isExplicitTaskParamName(name string, blankCount int) bool {
+	if name == "" {
+		return false
+	}
+	return name != "_" || blankCount == 1
 }
 
 func taskParamType(expr ast.Expr) (typ string, variadic bool, ok bool) {

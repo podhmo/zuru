@@ -49,6 +49,14 @@ ZURU_REPORT_FORMAT=text zuru run
 
 `--format` overrides `ZURU_REPORT_FORMAT` and may appear before or after the command. Text output is lossy, so machine consumers should use the default JSONL stream. For `zuru run`, JSONL, text, and quiet stdout are projections of the same full event stream stored in the run record.
 
+Machine consumers can retrieve the canonical event JSON Schema from the running binary:
+
+```sh
+zuru help events > zuru-events.schema.json
+```
+
+`zuru list` also emits additive `task.info.data.params_schema` metadata for named `--task-json` parameters. Unnamed parameters and duplicate blank `_` or implementation parameter names are normalized to unique `argN`-style machine names shared by the runner and schema; a single `_` remains usable as `_`.
+
 ## Run records
 
 Each `zuru run` stores the full JSONL event stream in `.zuru/runs/<run_id>.jsonl` under the Taskfile directory, including runs whose stdout is quiet or text-rendered. The terminal `run.end` event includes `run_record_path` and, for failed tasks or commands, a compact `failure_digest` with span ids and stderr tails. Records persist after successful runs and may contain command or script output verbatim, including secrets. zuru creates `.zuru/runs/.gitignore` to keep them out of git by default; records are written with owner-only permissions.

@@ -257,13 +257,7 @@ func (r *Runner) RunTasks(ctx context.Context, specs []TaskSpec) error {
 	return nil
 }
 
-type TaskSpec struct {
-	Name       string         `json:"name"`
-	Args       []any          `json:"args,omitempty"`
-	Params     map[string]any `json:"params,omitempty"`
-	HasParams  bool           `json:"-"`
-	Positional bool           `json:"-"`
-}
+type TaskSpec = events.TaskInvocation
 
 func (r *Runner) CommandCount() int {
 	if r.commandCtrl == nil {

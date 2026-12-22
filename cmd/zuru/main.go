@@ -245,7 +245,7 @@ func main() {
 
 func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int) {
 	exitCode = 3
-	rawArgv := append([]string(nil), argv...)
+	rawArgv := append([]string{}, argv...)
 	argv, outputFormat, formatErr := resolveOutputFormat(argv, os.Getenv)
 	emitter := zuruevents.NewEmitter(stdout)
 	mirror := &eventMirror{}
@@ -342,6 +342,15 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		return finishRun("error", 2, 0, 0, 0)
 	}
 	if cmd == "help" {
+		if len(argv) > 1 && argv[1] == "events" {
+			schema, err := zuruevents.SchemaJSON()
+			if err != nil {
+				emitter.Emit("error", zuruevents.ErrorData("internal", "event schema", err))
+				return 3
+			}
+			_, _ = stdout.Write(append(schema, '\n'))
+			return 0
+		}
 		writeHelp(stdout, opts.longHelp)
 		return 0
 	}
@@ -417,7 +426,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		if cmd == "list" {
 			for _, info := range r.Tasks() {
 				taskInfoCount++
-				emitter.Emit("task.info", map[string]any{"name": info.Name, "params": info.Params, "doc": info.Doc, "file": info.File})
+				emitter.Emit("task.info", info)
 			}
 			break
 		}
@@ -729,7 +738,7 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 	}
 	data := map[string]any{
 		"command":        command,
-		"argv":           append([]string(nil), argv...),
+		"argv":           append([]string{}, argv...),
 		"cwd":            cwd,
 		"invocation_cwd": invocationCWD,
 		"minigo":         minigoVersion(),
@@ -867,9 +876,10 @@ Usage:
   zuru [--format jsonl|text] show [-f Taskfile.go] [run_id|last] [--task X] [--failed]
   zuru version
   zuru help [--long]
+  zuru help events
 
 Running zuru without a command is a usage error; use zuru help for this text.
-Help output is always plain text.
+Help output is always plain text, except that zuru help events prints the canonical event JSON Schema.
 
 Output format:
   default jsonl emits JSON Lines on stdout for machine consumers
@@ -905,7 +915,7 @@ Execution model:
   --rerun-failed reruns outermost failed task invocations from a stored run as explicit tasks
   rerun-failed restores typed args and the recorded file set unless -f is explicit; dependency state is not restored
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
-  zuru list is static discovery; zuru run is the execution check
+  zuru help events prints the canonical event JSON Schema as JSON\n  zuru list is static discovery; zuru run is the execution check
   explicitly named files load even when build tags would exclude them
   Taskfiles are trusted code; zuru is not an untrusted-script sandbox
 

@@ -246,6 +246,8 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 
 ## 9. JSONL event stream
 
+event schema の single source は `internal/events` の Go type registry とする。`zuru help events` はその registry から生成した JSON Schema document を返し、machine consumer は design document を事前に読まなくても現在の envelope と event ごとの `data` shape を取得できる。`task.info.data.params` は positional ordering と variadic metadataを保持し、additive な `params_schema` は `--task-json` の named `params` object に対応する JSON Schema とする。名前なし parameter と、重複して named input を一意に表せない blank `_` や implementation parameter name は、positional order を変えずに一意な `argN` 系の machine name へ正規化し、runner の named input と `params_schema` で同じ名前を使う。単独の `_` は従来どおり `_` として指定できる。
+
 ### 9.1 共通 envelope
 
 1行につき1つの JSON object を出す。共通 field は次の通り。
@@ -276,7 +278,7 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 | `run.end` | run 終了 | status、exit_code、duration_ms、task/command counts、failure digest、run record path/incomplete flag |
 | `version` | version 出力 | zuru、zuru revision metadata、minigo、go |
 | `error` | task context を持たない error | error object |
-| `task.info` | `list` で発見した task | name、params、doc |
+| `task.info` | `list` で発見した task | name、params、params_schema、doc |
 | `task.start` | task 開始 | name、args、origin (`explicit` / `dependency`)、dependency では dedup key |
 | `task.end` | task 終了 | status、duration_ms、error object |
 | `task.skip` | dedup 済み dependency を skip | name、key、reason |
@@ -291,6 +293,8 @@ script 内の `os.Exit(code)` が要求した code は zuru process の exit sta
 | `log` | `task.Log` による semantic log | level、message |
 | `effect.start` | filesystem effect 開始または dry-run 予定 | op、path、dry_run |
 | `effect.end` | filesystem effect 終了または dry-run skip | status、duration_ms、error object |
+| `doctor.check` | doctor の個別診断結果 | check、status、message、hint |
+| `init.result` | starter Taskfile 生成結果 | file、status、next actions |
 
 `run.end` では task 関連 count を command ごとの曖昧な `task_count` に入れず、2つの field に分ける。`task_started_count` は emit された `task.start` lifecycle invocation 数とし、dependency を含み、dedup された skip は数えず、同じ task が2回 start すれば2回数える。`task_info_count` は emit された `task.info` event 数とする。`run` では通常 `task_info_count` が 0、`list` では task を実行しないため `task_started_count` が 0 になる。schema v1 では `task_count` は explicit top-level task 数、schema v2 では command によって task invocation 数または task discovery 数を意味した。曖昧な `task_count` を明示的な2 field へ分ける意味変更を schema version 3 とする。schema version 4 では temporary diagnostic log mirror の廃止に伴い `diagnostic_log_path` / `diagnostic_log_incomplete` を取り除き、run record 参照を canonical にする。
 
@@ -461,8 +465,8 @@ event schema は additive change を許し、既存 field の意味変更や削�
 
 実装時には少なくとも次を自動化する。
 
-- JSONL contract test: stdout の全行が JSON object として decode でき、共通 field を持つ
-- list test: task discovery、doc comment、params、非 task helper の除外
+- JSONL contract test: stdout の全行が JSON object として decode でき、共通 field を持ち、`zuru help events` が返す canonical JSON Schema に valid である
+- list test: task discovery、doc comment、params、params_schema、非 task helper の除外
 - run test: explicit task、引数、error propagation、複数 task
 - task args test: positional order、type-directed scalar parse、variadic string、`--task-json` の `args` / `params`、missing/unknown/duplicate/conversion error
 - error taxonomy test: parse/load error、trap code、panic、task error return、cancellation が error object kind と exit status に写像される
