@@ -4,7 +4,7 @@ created: 2026-12-22
 
 ## 目的
 
-[issue #111](https://github.com/podhmo/zuru/issues/111) の前提を確認し、`examples/` と `skills/zuru-agent-guide/` を作り直す前に、適切な基点コミットとそこから現在までの変更を整理する。後続の examples/guide 更新を ponytail 観点で最小差分に絞るための evidence とする。
+[issue #111](https://github.com/podhmo/zuru/issues/111) の前提を確認し、`examples/` と `skills/zuru-agent-guide/` を作り直す前に、適切な基点コミットとそこから現在までの変更を整理する。後続の examples/guide 更新を ponytail 観点で最小差分に絞り、agent-guide については追加だけでなく削除・縮小も選ぶための evidence とする。
 
 非目標:
 
@@ -25,6 +25,8 @@ created: 2026-12-22
 
 最も大きな drift は output model の変更である。stdout の ephemeral な JSONL/text/quiet 表示だけでなく、`zuru run` が persistent run record を `.zuru/runs/` に残し、`zuru show` と `zuru run --rerun-failed` がその record を読む設計になった。これに伴い schema v4、failure digest、secret/retention の運用責務が増えている。次に大きい変更は runtime contract で、host-bound package 中心の Taskfile は `go` command なしで実行できる一方、source-only stdlib、editor/type-check、`go doc` には Go toolchain 側の情報が残る。
 
+加えて、現行 guide は冒頭で transitional layer だと宣言しており、end state は `zuru help` と `go doc github.com/podhmo/zuru/task` が十分な状態である。したがって更新レビューの第一問は「何を足すか」ではなく、「live surface が既に答える説明を guide からどれだけ削れるか」にする。不足している operational judgment だけを guide に残し、CLI/API reference の重複転記は増やさない。
+
 ponytail は review 観点として使えるが、この repository や現在の session に ponytail skill は install されていない。したがって「ponytail的にレビューして」だけでは自動発火しない。リンク付きで意味を共有するか、skill を install する必要がある。意味自体は [ponytail SKILL.md](https://github.com/DietrichGebert/ponytail/blob/main/skills/ponytail/SKILL.md) の通りで、最小の完全な変更を取り、余計な抽象化や将来用コードを足さず、省いたことと risk を最後に明示する lazy senior dev mode である。docs review に写すなら「全面改訂ではなく、stale な事実と不足する中核導線だけを直し、canonical surface (`zuru help`, `go doc`, design docs) を重複転記しない」となる。
 
 ## 方法
@@ -35,6 +37,7 @@ ponytail は review 観点として使えるが、この repository や現在の
 - direct last touch は `git log -- examples` と `git log -- skills/zuru-agent-guide` で確認
 - 現行 contract は [design.md](../../ja/design.md)、[decisions.md](../../ja/decisions.md)、[README.md](../../../README.md)、[run-record-migration.md](../../run-record-migration.md) と照合
 - agent への影響は [E1 full matrix measurement](2026-12-22-e1-full-matrix.md) を参照
+- live surface との重複は `go run ./cmd/zuru help`、`go run ./cmd/zuru help --long`、`go doc github.com/podhmo/zuru/task`、個別 symbol の `go doc github.com/podhmo/zuru/task.<name>` と照合
 - ponytail の意味は linked SKILL.md を参照
 
 ## 観測
@@ -74,7 +77,25 @@ ponytail は review 観点として使えるが、この repository や現在の
 - `events-and-troubleshooting.md` には run record、secret、`run_record_incomplete` の説明がある。一方 [commands-and-effects.md](../../../skills/zuru-agent-guide/references/commands-and-effects.md) の secrets section は command argv/shell lineと command record fixture だけを警告し、persistent run record を明示していない。reference を用途別に読む設計なので、subprocess/secret だけを調べた agent は run record の秘密性を見落とし得る。
 - guide は `zuru show` と `--rerun-failed` の存在を既に説明している。ここを全面改訂で再発明すると、README/design/go doc との重複が増える。不足しているのは主に、いつ record inspection を選び、いつ realtime stdout で十分か、manual retention と secret cleanup をどう運用するかの判断基準である。
 
-### 5. E1 measurement から見える docs signal
+### 5. guide の縮小候補
+
+比較時点の live surface は `zuru help` が33行、`zuru help --long` が100行、package-level `go doc github.com/podhmo/zuru/task` が61行だった。`help --long` は output format、task selection、execution model/run record、effect tracing、command traces、composition、runtime Go dependency、API quick reference、optional Go tooling を既に説明する。package-level go doc は task shape、process termination、subprocess cancellation、dry-run/replay、testing layout を説明し、個別 symbol docs は `Deps` / `Output` / `Run` / `Sh` / `Target` / `Log` などの使い分けを持つ。
+
+| guide の部分 | 重複する live surface | 縮小方向 |
+| --- | --- | --- |
+| `SKILL.md` の output format、runtime/module/editor 説明 | `help --long` の output format、runtime Go dependency、optional Go tooling | first successful path と reference routing だけ残し、事実説明は live surface へ寄せる |
+| `taskfiles.md` の invocation spelling 説明 | `help --long` の task selection | 削除または「typed parameter を interface にする」一行へ縮める |
+| `taskfiles.md` の output/logging 説明 | `go doc github.com/podhmo/zuru/task.Log` | 削除できる |
+| `commands-and-effects.md` の `Run` / `Sh` / `RunIn` / `Output` 比較 | 個別 symbol の go doc | API 比較は削除し、observability/audit 上の注意だけ残す |
+| `commands-and-effects.md` の dry-run、`task.Target`、returned-handle coverage | package go doc、`help --long` の effect/command traces | 重複説明を削り、control flow が変わる点と replay が subprocess の filesystem side effect を再現しない点だけ残す |
+| `events-and-troubleshooting.md` の text/quiet/show/rerun 説明 | `help --long` の execution model/run record | command inventory の転記を削り、いつ record inspection が必要かの判断基準だけ残す |
+| `events-and-troubleshooting.md` の schema/field 説明 | `zuru help events` の canonical schema | schema shape の転記を減らし、`seq` と causal span の解釈、error triage など schema から読めない意味論だけ残す |
+
+残す価値が高いのは、help/go doc が担わない agent-specific judgment である。reference routing、error kind からの triage、`seq` と span の解釈、symptom ごとの次 action、secret/retention の運用注意が該当する。ただし secret/retention は commands/events の両方へ重複転記せず、canonical な説明場所を決めて参照に留める。
+
+なお比較中に、`zuru help --long` の execution model に literal `\n` が表示される formatting bug を見つけた。これは guide で補うべき差ではなく canonical surface 側の bug なので TODO へ routing する。
+
+### 6. E1 measurement から見える docs signal
 
 確認できた事実:
 
@@ -87,25 +108,27 @@ ponytail は review 観点として使えるが、この repository や現在の
 
 ## 解釈
 
-ponytail 観点での最小完全更新は、全面書き換えではなく次の順序になるはずである。
+ponytail 観点での最小完全更新は、全面書き換えでも追記だけでもなく次の順序になるはずである。
 
-1. 明確に false な事実を直す: run record による filesystem side effect、Go toolchain prerequisite、canonical `zuru help`。
-2. 中核 workflow の欠損だけを足す: failure 後に `zuru show` で絞り、`--rerun-failed` または explicit task retry を選ぶ例。既存 `07` / `08` を拡張できるなら新しい example を増やさない。
-3. secret/retention の責務を一貫させる: examples では cleanup/retention link、guide では command fixture と run record を同じ sensitive artifact として扱う。
-4. E1 signal は判断基準へ還元する: realtime stdout、run-store、quiet/text の使い分けを書く。成功率や token 数を examples に転記しない。
-5. canonical surface (`zuru help`, `go doc`, README, design docs) と重複する詳細は転記せず、運用上の落とし穴だけを guide に残す。
+1. canonical surface が既に答える説明を guide から削るか link に置き換える。agent-guide の end state が `zuru help` / `go doc` だけなら、同期済みの正しい文章でも重複は cost である。
+2. 明確に false な事実を直す: run record による filesystem side effect、Go toolchain prerequisite、canonical `zuru help`。
+3. 中核 workflow の欠損だけを足す: failure 後に `zuru show` で絞り、`--rerun-failed` または explicit task retry を選ぶ例。既存 `07` / `08` を拡張できるなら新しい example を増やさない。
+4. secret/retention の責務を一貫させる: examples では cleanup/retention link、guide では command fixture と run record を同じ sensitive artifact として扱う。説明は一箇所に寄せ、他は参照にする。
+5. E1 signal は判断基準へ還元する: realtime stdout、run-store、quiet/text の使い分けを書く。成功率や token 数を examples に転記しない。
+6. canonical surface (`zuru help`, `go doc`, README, design docs) と重複する詳細は転記せず、運用上の落とし穴だけを guide に残す。
 
 rejected alternatives:
 
 - direct last touch (#79/#89) 以降だけを見る: feature-local update が反映漏れを全部直した保証がないため。
 - examples/guide を全面改訂する: direct update が既に入っており、canonical docs との重複を増やすため。
+- guide に追記だけで同期する: transitional layer を厚くし、end state の `zuru help` / `go doc` だけで足りる状態から遠ざかるため。
 - run record を常時利用する最適解として教える: E1 で成功時 cost が増えているため。
 - E1 の case 別差から docs 欠陥を特定する: model sampling variance と case ambiguity があり、docs への因果は未証明なため。
 - `ponytail` という語だけでレビュー手順が通じると仮定する: この repository に skill がなく、外部リンクを見ない reviewer には一意でないため。
 
 ## 残っていること
 
-- ponytail 観点でこの report を review し、examples/guide へ反映する最小差分を決める。
-- actionable work は `TODO.md` に「examples と zuru-agent-guide の最小差分更新」として routed した。
+- ponytail 観点でこの report を review し、examples/guide への追加と guide からの削除・縮小を合わせた最小差分を決める。
+- actionable work は `TODO.md` に「examples と zuru-agent-guide の最小差分更新」として routed した。`zuru help --long` の literal `\n` formatting bug も別 TODO に routed した。
 - `d-subprocess-stderr` の case ambiguity 修正と retry observability は既存 TODO にあるため、この report では重複登録しない。
 - 実際に examples/guide を更新する際は、HTML capture に影響する examples 変更なら `sh scripts/examples-html.sh`、guide 変更なら内容が `zuru help --long` / `go doc` と重複しすぎないことを確認する。
