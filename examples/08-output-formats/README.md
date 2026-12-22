@@ -19,8 +19,8 @@ zuru run --quiet Fail
 - text output keeps semantic logs, command lines, command output, and failures readable without a `jq` pipeline.
 - a successful quiet run prints nothing. Use it only when the realtime stream is not consumed.
 - a failing quiet run prints only error diagnostics and the terminal status.
-- text and quiet invocations mirror the full JSONL event stream to a diagnostic log. Successful runs delete it; failures retain it and print its path.
-- diagnostic logs may contain command output verbatim, including secrets. Treat retained logs as sensitive artifacts.
+- JSONL, text, and quiet output are projections of the same full run record. Failed runs print the record path in the terminal status; inspect it with `zuru show last` or `zuru show last --failed`.
+- run records may contain command output verbatim, including secrets. Treat retained records as sensitive artifacts.
 
 Compare the shapes explicitly:
 
@@ -35,4 +35,4 @@ zuru run --quiet
 
 ## Side effects
 
-Successful text and quiet runs create and delete a temporary diagnostic log. Failed runs retain that log under the OS temporary directory. The tasks write no project files.
+Each run writes a persistent record under `.zuru/runs/` in this example directory. The tasks write no other project files.

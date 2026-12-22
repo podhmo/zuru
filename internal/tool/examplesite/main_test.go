@@ -29,14 +29,14 @@ func TestReadExamplesIndexMatchesCommandSpecs(t *testing.T) {
 }
 
 func TestNormalizeOutputRemovesTransientValues(t *testing.T) {
-	input := "/tmp/work/repo/examples/x {\"ts\":\"2026-12-21T10:00:00.123Z\",\"run_id\":\"run-0123456789abcdef0123456789abcdef\"}\n  diagnostic log: /tmp/zuru-diagnostic-123.jsonl\n"
+	input := "/tmp/work/repo/examples/x {\"ts\":\"2026-12-21T10:00:00.123Z\",\"run_id\":\"run-0123456789abcdef0123456789abcdef\"}\n  run record: /tmp/work/repo/.zuru/runs/run-0123456789abcdef0123456789abcdef.jsonl\n"
 	got := normalizeOutput(input, "/tmp/work/repo")
-	for _, unwanted := range []string{"/tmp/work/repo", "2026-12-21T10", "run-0123456789abcdef", "diagnostic-123"} {
+	for _, unwanted := range []string{"/tmp/work/repo", "2026-12-21T10", "run-0123456789abcdef"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("normalized output still contains %q: %s", unwanted, got)
 		}
 	}
-	for _, want := range []string{"$REPO", "<timestamp>", "<run-id>", "zuru-diagnostic-<random>.jsonl"} {
+	for _, want := range []string{"$REPO", "<timestamp>", "<run-id>", "$REPO/.zuru/runs/<run-id>.jsonl"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("normalized output lacks %q: %s", want, got)
 		}

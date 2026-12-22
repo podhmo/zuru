@@ -45,7 +45,7 @@ zuru run | jq -r 'select(.type == "error") | .data.error.kind + ": " + .data.err
 | [05-record-replay-testing](05-record-replay-testing/) | Taskfile testing strategy | tagged pure helper tests, command record/replay, output-dependent control flow | replay `cmd.start`, `log`, `run.end` |
 | [06-project-layout](06-project-layout/) | Multi-file and subdirectory layouts | repeated `-f`, helper files, subdirectory Taskfiles, `task.RunIn`, recursive zuru subprocesses | `cmd.stdout` carrying child JSONL, `log` |
 | [07-error-taxonomy](07-error-taxonomy/) | Failure diagnosis | task, command, dependency, exit, cycle, and usage errors | `error`, failing `task.end/cmd.end`, terminal `run.end` |
-| [08-output-formats](08-output-formats/) | Output modes | JSONL contract, `--format text`, `ZURU_REPORT_FORMAT`, `--quiet`, diagnostic logs | text rendering, quiet failure diagnostics, terminal `run.end` |
+| [08-output-formats](08-output-formats/) | Output modes | JSONL contract, `--format text`, `ZURU_REPORT_FORMAT`, `--quiet`, run-record projections | text rendering, quiet failure diagnostics, terminal `run.end` |
 
 ## HTML rendering
 

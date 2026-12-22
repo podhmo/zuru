@@ -393,7 +393,6 @@ var transientPatterns = []struct {
 }{
 	{regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z`), "<timestamp>"},
 	{regexp.MustCompile(`run-[0-9a-f]{32}`), "<run-id>"},
-	{regexp.MustCompile(`zuru-diagnostic-[0-9]+\.jsonl`), "zuru-diagnostic-<random>.jsonl"},
 }
 
 func normalizeOutput(s, workRepo string) string {

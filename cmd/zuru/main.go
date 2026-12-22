@@ -27,10 +27,6 @@ type eventLogFile interface {
 	Name() string
 }
 
-var createDiagnosticLog = func() (eventLogFile, error) {
-	return os.CreateTemp("", "zuru-diagnostic-*.jsonl")
-}
-
 var createRunRecord = func(dir, runID string) (eventLogFile, error) {
 	info, err := os.Stat(dir)
 	if err != nil {
@@ -55,11 +51,9 @@ var createRunRecord = func(dir, runID string) (eventLogFile, error) {
 }
 
 type eventMirror struct {
-	diagnostic    eventLogFile
-	diagnosticErr error
-	runRecord     eventLogFile
-	runRecordErr  error
-	digest        *failureDigestCollector
+	runRecord    eventLogFile
+	runRecordErr error
+	digest       *failureDigestCollector
 }
 
 func (m *eventMirror) Write(p []byte) (int, error) {
@@ -69,16 +63,6 @@ func (m *eventMirror) Write(p []byte) (int, error) {
 		if err := writeEventLog(m.runRecord, p); err != nil {
 			if m.runRecordErr == nil {
 				m.runRecordErr = err
-			}
-			if first == nil {
-				first = err
-			}
-		}
-	}
-	if m.diagnostic != nil {
-		if err := writeEventLog(m.diagnostic, p); err != nil {
-			if m.diagnosticErr == nil {
-				m.diagnosticErr = err
 			}
 			if first == nil {
 				first = err
@@ -248,11 +232,6 @@ func (c *failureDigestCollector) entries() []map[string]any {
 	return out
 }
 
-func (m *eventMirror) setDiagnostic(f eventLogFile) {
-	m.diagnostic = f
-	m.diagnosticErr = nil
-}
-
 func (m *eventMirror) setRunRecord(f eventLogFile) {
 	m.runRecord = f
 	m.runRecordErr = nil
@@ -275,43 +254,13 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		emitter.SetFormat(outputFormat)
 	}
 	started := time.Now()
-	var diagnosticLog eventLogFile
-	var diagnosticLogPath string
 	var runRecord eventLogFile
 	var runRecordPath string
 	defer func() {
-		if diagnosticLog != nil {
-			_ = diagnosticLog.Close()
-			if exitCode == 0 {
-				_ = os.Remove(diagnosticLogPath)
-			}
-		}
 		if runRecord != nil {
 			_ = runRecord.Close()
 		}
 	}()
-	setupDiagnosticLog := func() error {
-		if diagnosticLog != nil {
-			return nil
-		}
-		f, err := createDiagnosticLog()
-		if err != nil {
-			return err
-		}
-		diagnosticLog = f
-		diagnosticLogPath = f.Name()
-		mirror.setDiagnostic(f)
-		return nil
-	}
-	setupModeDiagnosticLog := func(suppressStdout bool) error {
-		if suppressStdout {
-			emitter.SetFilter(quietEventFilter)
-		}
-		if outputFormat != zuruevents.FormatText && !suppressStdout {
-			return nil
-		}
-		return setupDiagnosticLog()
-	}
 	setupRunRecord := func(files []string) error {
 		if runRecord != nil {
 			return nil
@@ -330,15 +279,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		return nil
 	}
 	finishRun := func(status string, code, taskStartedCount, taskInfoCount, commandCount int) int {
-		diagnosticLogIncomplete := false
 		runRecordIncomplete := false
-		if err := mirror.diagnosticErr; err != nil {
-			diagnosticLogIncomplete = true
-			emitter.Emit("error", zuruevents.ErrorData("internal", "write diagnostic log", err))
-			if code == 0 {
-				status, code = "error", 3
-			}
-		}
 		if err := mirror.runRecordErr; err != nil {
 			runRecordIncomplete = true
 			emitter.Emit("error", zuruevents.ErrorData("internal", "write run record", err))
@@ -346,13 +287,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 				status, code = "error", 3
 			}
 		}
-		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, mirror.digest.entries(), diagnosticLogPath, diagnosticLogIncomplete, runRecordPath, runRecordIncomplete, func(_ error, data map[string]any) {
-			if mirror.diagnosticErr != nil {
-				data["diagnostic_log_incomplete"] = true
-				if diagnosticLogPath != "" {
-					data["diagnostic_log_path"] = diagnosticLogPath
-				}
-			}
+		return emitRunEndWithArtifacts(emitter, started, status, code, taskStartedCount, taskInfoCount, commandCount, mirror.digest.entries(), runRecordPath, runRecordIncomplete, func(_ error, data map[string]any) {
 			if mirror.runRecordErr != nil {
 				data["run_record_incomplete"] = true
 			}
@@ -362,13 +297,9 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 			}
 		})
 	}
-	finishUsageWithDiagnostics := func(message string) int {
-		setupErr := setupModeDiagnosticLog(false)
+	finishUsage := func(message string) int {
 		emitRunStart(emitter, "usage", rawArgv, nil, nil, false)
 		emitter.Emit("error", zuruevents.ErrorData("usage", "zuru", fmt.Errorf("%s", message)))
-		if setupErr != nil {
-			emitter.Emit("error", zuruevents.ErrorData("internal", "create diagnostic log", setupErr))
-		}
 		return finishRun("error", 2, 0, 0, 0)
 	}
 	if formatErr != nil {
@@ -381,7 +312,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 		return finishRun("error", 2, 0, 0, 0)
 	}
 	if len(argv) == 0 {
-		return finishUsageWithDiagnostics("missing command; run 'zuru help' for usage")
+		return finishUsage("missing command; run 'zuru help' for usage")
 	}
 	cmd := argv[0]
 	switch cmd {
@@ -393,7 +324,7 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	switch cmd {
 	case "list", "run", "doctor", "init", "version", "help", "show":
 	default:
-		return finishUsageWithDiagnostics("unknown command " + cmd)
+		return finishUsage("unknown command " + cmd)
 	}
 
 	opts, err := parseOptions(cmd, argv[1:])
@@ -403,12 +334,11 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 			return 2
 		}
 		quietRequested := cmd == "run" && hasQuietFlag(argv[1:])
-		setupErr := setupModeDiagnosticLog(quietRequested)
+		if quietRequested {
+			emitter.SetFilter(quietEventFilter)
+		}
 		emitRunStart(emitter, cmd, rawArgv, nil, nil, false)
 		emitter.Emit("error", zuruevents.ErrorData("usage", cmd, err))
-		if setupErr != nil {
-			emitter.Emit("error", zuruevents.ErrorData("internal", "create diagnostic log", setupErr))
-		}
 		return finishRun("error", 2, 0, 0, 0)
 	}
 	if cmd == "help" {
@@ -418,19 +348,16 @@ func runMain(ctx context.Context, argv []string, stdout io.Writer) (exitCode int
 	if cmd == "show" {
 		return runShow(stdout, opts, outputFormat)
 	}
-	diagnosticSetupErr := setupModeDiagnosticLog(opts.quiet)
+	if opts.quiet {
+		emitter.SetFilter(quietEventFilter)
+	}
 	var runRecordSetupErr error
 	if cmd == "run" {
 		runRecordSetupErr = setupRunRecord(opts.files)
 	}
-	if diagnosticSetupErr != nil || runRecordSetupErr != nil {
+	if runRecordSetupErr != nil {
 		emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
-		if diagnosticSetupErr != nil {
-			emitter.Emit("error", zuruevents.ErrorData("internal", "create diagnostic log", diagnosticSetupErr))
-		}
-		if runRecordSetupErr != nil {
-			emitter.Emit("error", zuruevents.ErrorData("internal", "create run record", runRecordSetupErr))
-		}
+		emitter.Emit("error", zuruevents.ErrorData("internal", "create run record", runRecordSetupErr))
 		return finishRun("error", 3, 0, 0, 0)
 	}
 	emitRunStart(emitter, cmd, rawArgv, opts.files, opts.tasks, opts.dryRun)
@@ -769,7 +696,7 @@ func emitRunStart(e *zuruevents.Emitter, command string, argv, files []string, t
 	e.Emit("run.start", data)
 }
 
-func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, failureDigest []map[string]any, diagnosticLogPath string, diagnosticLogIncomplete bool, runRecordPath string, runRecordIncomplete bool, onMirrorError func(error, map[string]any)) int {
+func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status string, code, taskStartedCount, taskInfoCount, commandCount int, failureDigest []map[string]any, runRecordPath string, runRecordIncomplete bool, onMirrorError func(error, map[string]any)) int {
 	data := map[string]any{
 		"status":             status,
 		"exit_code":          code,
@@ -780,12 +707,6 @@ func emitRunEndWithArtifacts(e *zuruevents.Emitter, started time.Time, status st
 	}
 	if len(failureDigest) != 0 {
 		data["failure_digest"] = failureDigest
-	}
-	if diagnosticLogPath != "" && status != "ok" {
-		data["diagnostic_log_path"] = diagnosticLogPath
-	}
-	if diagnosticLogIncomplete {
-		data["diagnostic_log_incomplete"] = true
 	}
 	if runRecordPath != "" {
 		data["run_record_path"] = runRecordPath
@@ -921,15 +842,13 @@ Detailed help:
 Execution model:
   the working directory is the Taskfile directory, not necessarily the caller's shell directory
   --quiet (-q) suppresses routine stdout events; successful quiet runs print nothing
-  quiet and text-format invocations mirror the full JSONL event stream to a diagnostic log
-  successful mirrored invocations delete it; failures, usage errors, and cancellations keep it
-  those invocations print a terminal run.end with diagnostic_log_path
-  the diagnostic log contains the full JSONL event stream verbatim, including possible secrets
-  diagnostic logs are observability artifacts, not --replay-commands fixtures
-  diagnostic log write failures are reported with diagnostic_log_incomplete and fail otherwise successful runs
-  use quiet mode only when the realtime JSONL event stream is not being consumed for observability
-  zuru run stores the full JSONL event stream in .zuru/runs/<run_id>.jsonl under the Taskfile directory
+  quiet and text-format run output are projections of the same full JSONL event stream
+  zuru run stores that stream in .zuru/runs/<run_id>.jsonl under the Taskfile directory
+  failed runs print a terminal run.end with run_record_path for zuru show
   run records persist after successful runs and may contain command/script output verbatim, including secrets
+  run records are observability artifacts, not --replay-commands fixtures
+  run record write failures are reported with run_record_incomplete and fail otherwise successful runs
+  use quiet mode only when the realtime JSONL event stream is not being consumed for observability
   zuru show reads a stored run record and writes selected original events without starting a new run
   with --task or --failed, show output is limited to matching spans and their descendant output
   the default file set is ./Taskfile.go; repeat -f for helpers in the same directory and package
