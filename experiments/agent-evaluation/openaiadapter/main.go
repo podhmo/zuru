@@ -18,6 +18,7 @@ import (
 
 const (
 	defaultBaseURL       = "https://api.openai.com/v1"
+	sarashinaBaseURL     = "https://api.sarashina.ai/v1"
 	defaultMaxSteps      = 24
 	defaultToolOutputMax = 12000
 	agentRunTimeout      = 9 * time.Minute
@@ -49,6 +50,7 @@ type attemptResult struct {
 type chatMessage struct {
 	Role       string        `json:"role"`
 	Content    any           `json:"content"`
+	Reasoning  string        `json:"reasoning,omitempty"`
 	ToolCalls  []chatToolUse `json:"tool_calls,omitempty"`
 	ToolCallID string        `json:"tool_call_id,omitempty"`
 }
@@ -164,14 +166,20 @@ func run() error {
 	}
 	apiKey := os.Getenv("OPENAI_API_KEY")
 	if apiKey == "" {
+		apiKey = os.Getenv("SARASHINA_API_KEY")
+	}
+	if apiKey == "" {
 		apiKey = os.Getenv("E1_OPENAI_API_KEY")
 	}
 	if apiKey == "" {
-		return fmt.Errorf("OPENAI_API_KEY or E1_OPENAI_API_KEY is required")
+		return fmt.Errorf("OPENAI_API_KEY, SARASHINA_API_KEY, or E1_OPENAI_API_KEY is required")
 	}
 	baseURL := os.Getenv("OPENAI_BASE_URL")
 	if baseURL == "" {
 		baseURL = defaultBaseURL
+		if os.Getenv("OPENAI_API_KEY") == "" && os.Getenv("SARASHINA_API_KEY") != "" {
+			baseURL = sarashinaBaseURL
+		}
 	}
 	maxSteps := envInt("E1_AGENT_MAX_STEPS", defaultMaxSteps)
 	toolOutputMax := envInt("E1_TOOL_OUTPUT_BYTES", defaultToolOutputMax)

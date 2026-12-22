@@ -17,6 +17,7 @@ func int64Ptr(v int64) *int64 { return &v }
 func TestRunAttemptUsesToolsAndAggregatesUsage(t *testing.T) {
 	workspace := t.TempDir()
 	calls := 0
+	var secondRequest chatRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		if got := r.Header.Get("Authorization"); got != "Bearer test-key" {
@@ -26,13 +27,16 @@ func TestRunAttemptUsesToolsAndAggregatesUsage(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			t.Errorf("decode request: %v", err)
 		}
+		if calls == 2 {
+			secondRequest = req
+		}
 		w.Header().Set("Content-Type", "application/json")
 		if calls == 1 {
 			arguments, err := json.Marshal(map[string]string{"path": "answer.txt", "content": "ok"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			writeChatResponse(t, w, 10, 2, 1, 12, []map[string]any{{
+			writeChatResponse(t, w, 10, 2, 1, 12, "encrypted-reasoning", []map[string]any{{
 				"id":   "call-1",
 				"type": "function",
 				"function": map[string]string{
@@ -42,7 +46,7 @@ func TestRunAttemptUsesToolsAndAggregatesUsage(t *testing.T) {
 			}})
 			return
 		}
-		writeChatResponse(t, w, 20, 3, 2, 23, nil)
+		writeChatResponse(t, w, 20, 3, 2, 23, "", nil)
 	}))
 	defer server.Close()
 
@@ -86,11 +90,24 @@ func TestRunAttemptUsesToolsAndAggregatesUsage(t *testing.T) {
 	if result.ZuruOutputBytesInContext == nil || *result.ZuruOutputBytesInContext != 0 {
 		t.Fatalf("zuru bytes = %v, want 0", result.ZuruOutputBytesInContext)
 	}
+
+	var assistant map[string]any
+	for _, message := range secondRequest.Messages {
+		if message.Role == "assistant" {
+			assistant = map[string]any{"reasoning": message.Reasoning}
+		}
+	}
+	if assistant == nil || assistant["reasoning"] != "encrypted-reasoning" {
+		t.Fatalf("assistant reasoning was not preserved: %#v", secondRequest.Messages)
+	}
 }
 
-func writeChatResponse(t *testing.T, w http.ResponseWriter, prompt, completion, cached, total int64, toolCalls []map[string]any) {
+func writeChatResponse(t *testing.T, w http.ResponseWriter, prompt, completion, cached, total int64, reasoning string, toolCalls []map[string]any) {
 	t.Helper()
 	message := map[string]any{"role": "assistant", "content": ""}
+	if reasoning != "" {
+		message["reasoning"] = reasoning
+	}
 	if len(toolCalls) != 0 {
 		message["tool_calls"] = toolCalls
 	}
