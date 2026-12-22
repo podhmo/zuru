@@ -9,6 +9,14 @@
 - 実験の詳細は `docs/sketch/ja/` に残し、ここには結論とリンクだけを書く
 - open question が解決しただけではここに転記しない。解決済み entry は [open-questions-archive.md](open-questions-archive.md) に移し、複数の問いをまたぐ判断や archive だけでは意図が分かりにくい判断だけをここに書く
 
+## 2026-12-22: experiments have an explicit lifecycle
+
+**決定:** `experiments/` には active な module だけを残す。experiment は active / promoted / archived の lifecycle を持ち、結果が product behavior や contract test に移ったものは promoted、採用せず終了したものは archived とする。promoted / archived になった module は削除し、evidence は sketch report へのリンクだけを `experiments/README.md` に残す。削除済み experiment の正確な再現が必要な場合は git history から回復する。
+
+**理由:** experiment module を結果確定後もすべて compile し続けると、upstream API 変更や依存更新の保守対象が増え、active な roadmap 検証と一回きりの spike を区別できない。一方、module を残さないと evidence だけでは再現方法が分かりにくいため、終了時に sketch report へのリンクを index へ残す。
+
+**影響:** repository validation は active experiment だけを対象にする。新しい experiment を足す場合は live TODO / roadmap / open question に結び付け、結果確定時に promoted / archived へ移す。過去の experiment の記録は git history と sketch report を参照する。
+
 ## 2026-12-22: design.md is the current contract
 
 **決定:** `docs/ja/design.md` は時点ごとの implementation plan や upstream 待ちの進捗ではなく、現在の consumer-facing contract だけを書く。interim implementation の位置付け、upstream issue への追随方針、未実装 scope、段階的な実装計画は design.md に残さず、永続的な判断は decisions.md、actionable な残作業は TODO.md、未決事項は open questions、検証の経緯は sketch report に置く。過去の実装段階や初期リスク一覧は、現在も有効な contract として各 section に統合済みのものを除いて design.md から削除する。
