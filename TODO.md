@@ -4,6 +4,9 @@
 
 - [ ] **minigo filesystem effect hook / file facade に zuru を移行する** — [minigo#1570](https://github.com/podhmo/minigo/issues/1570) で upstream hook/facade が入ったら、returned handle method coverage を zuru facade duplicate なしに取得し、selected package-level patch の削除可否を検証する。raw fd / `SyscallConn` 経由は complete capture 対象にしない。証拠: [file handle effect boundary の比較](docs/sketch/ja/2026-12-20-file-handle-effect-boundary.md)。
 - [ ] **E1 agent adapter を実装する** — measurement protocol に従って case prompt、workspace、oracle validation、provider reported token usage、context injection bytes、attempts を記録する generic adapter interface を作る。zuru-mcp-adoption と runtime contract の判断入力に使う。証拠: [agent measurement protocol](docs/sketch/ja/2026-12-22-agent-evaluation-protocol.md)、[open questions investigation](docs/sketch/ja/2026-12-22-open-questions-investigation.md)。
+- [ ] **`run` subcommandでもhelp aliasを受理する** — `zuru run --help` / `-h` は hidden help alias として plain text helpへ寄せるか、designのalias scopeをtop-level invocationに限定すると明確化する。現行は `unknown flag --help` の JSONL usage errorで exit 2 になる。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
+- [ ] **agent evaluation harnessの`-work`再利用をfreshにする** — 同じ`-work`で再実行するとcase workspaceを削除せずoverlayだけするため、rerun-failed casesでは前回stateが残り初期失敗を再現できない。workspaceを再作成するか、既存workspaceでは明示的にerrorにする。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
+- [ ] **design.mdのrun record retention文を修正する** — `対象外とする v0.1.0 の retention` と文が接続し、句点が欠けている。retention policyの責務が分かる最小修正を入れる。証拠: [TODO digestion retrospective](docs/sketch/ja/2026-12-22-todo-digest-retrospective.md)。
 
 ## Roadmap
 
