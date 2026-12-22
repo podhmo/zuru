@@ -26,6 +26,16 @@ jobs:
       - name: run zuru tests
         run: go test ./...
 
+      - name: run experiment module tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in $(find experiments -mindepth 2 -maxdepth 2 -name go.mod -printf '%h\n' | sort); do
+            echo "::group::$d"
+            go -C "$d" test ./...
+            echo "::endgroup::"
+          done
+
   bare-binary:
     name: bare binary distribution checks
     runs-on: ubuntu-latest
