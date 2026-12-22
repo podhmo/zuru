@@ -269,6 +269,16 @@ func eventTypeSpecs() []eventTypeSpec {
 	}
 }
 
+// EventTypes returns the canonical registered event type names in registry order.
+func EventTypes() []string {
+	specs := eventTypeSpecs()
+	out := make([]string, 0, len(specs))
+	for _, spec := range specs {
+		out = append(out, spec.Type)
+	}
+	return out
+}
+
 // SchemaDocument returns zuru's canonical event JSON Schema document. Event
 // definitions live under $defs keyed by event type, and the root accepts any
 // known event envelope.
