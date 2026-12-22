@@ -180,3 +180,45 @@ func TestShellRejectsDirectZuruAccess(t *testing.T) {
 		}
 	}
 }
+
+func TestChatRetriesAfterRetryAfterResponse(t *testing.T) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls == 1 {
+			w.Header().Set("Retry-After", "0")
+			w.WriteHeader(http.StatusTooManyRequests)
+			_, _ = w.Write([]byte(`{"message":"rate limited"}`))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		writeChatResponse(t, w, 1, 1, 0, 2, "", nil)
+	}))
+	defer server.Close()
+
+	a := &adapter{
+		config: adapterConfig{apiKey: "test-key", baseURL: server.URL, maxRetries: 1},
+		client: server.Client(),
+	}
+	response, err := a.chat(context.Background(), "test-model", []chatMessage{{Role: "user", Content: "hello"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Fatalf("provider calls = %d, want 2", calls)
+	}
+	if response.Usage.TotalTokens == nil || *response.Usage.TotalTokens != 2 {
+		t.Fatalf("total tokens = %v, want 2", response.Usage.TotalTokens)
+	}
+}
+
+func TestNullPromptTokenDetailsDecodes(t *testing.T) {
+	var response chatResponse
+	body := []byte(`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3,"prompt_tokens_details":null}}`)
+	if err := json.Unmarshal(body, &response); err != nil {
+		t.Fatal(err)
+	}
+	if response.Usage.PromptTokensDetails.CachedTokens != nil {
+		t.Fatalf("cached tokens = %v, want nil", response.Usage.PromptTokensDetails.CachedTokens)
+	}
+}

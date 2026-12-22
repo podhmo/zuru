@@ -21,6 +21,7 @@ const (
 	sarashinaBaseURL     = "https://api.sarashina.ai/v1"
 	defaultMaxSteps      = 24
 	defaultToolOutputMax = 12000
+	defaultMaxRetries    = 3
 	agentRunTimeout      = 9 * time.Minute
 )
 
@@ -141,6 +142,7 @@ type adapterConfig struct {
 	apiKey        string
 	baseURL       string
 	maxSteps      int
+	maxRetries    int
 	toolOutputMax int
 }
 
@@ -182,12 +184,14 @@ func run() error {
 		}
 	}
 	maxSteps := envInt("E1_AGENT_MAX_STEPS", defaultMaxSteps)
+	maxRetries := envInt("E1_AGENT_MAX_RETRIES", defaultMaxRetries)
 	toolOutputMax := envInt("E1_TOOL_OUTPUT_BYTES", defaultToolOutputMax)
 	a := &adapter{
 		config: adapterConfig{
 			apiKey:        apiKey,
 			baseURL:       strings.TrimRight(baseURL, "/"),
 			maxSteps:      maxSteps,
+			maxRetries:    maxRetries,
 			toolOutputMax: toolOutputMax,
 		},
 		client: &http.Client{Timeout: 2 * time.Minute},
@@ -304,29 +308,88 @@ func (a *adapter) chat(ctx context.Context, model string, messages []chatMessage
 	if err != nil {
 		return chatResponse{}, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.config.baseURL+"/chat/completions", bytes.NewReader(requestBody))
-	if err != nil {
-		return chatResponse{}, err
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.config.baseURL+"/chat/completions", bytes.NewReader(requestBody))
+		if err != nil {
+			return chatResponse{}, err
+		}
+		req.Header.Set("Authorization", "Bearer "+a.config.apiKey)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := a.client.Do(req)
+		if err != nil {
+			if attempt < a.config.maxRetries && ctx.Err() == nil {
+				if !sleepBeforeRetry(ctx, retryBackoff(attempt)) {
+					return chatResponse{}, ctx.Err()
+				}
+				continue
+			}
+			return chatResponse{}, fmt.Errorf("chat completion request: %w", err)
+		}
+		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		resp.Body.Close()
+		if readErr != nil {
+			return chatResponse{}, readErr
+		}
+		if retryableStatus(resp.StatusCode) && attempt < a.config.maxRetries {
+			delay := retryBackoff(attempt)
+			if retryAfter, ok := parseRetryAfter(resp.Header.Get("Retry-After")); ok {
+				delay = retryAfter
+			}
+			if !sleepBeforeRetry(ctx, delay) {
+				return chatResponse{}, ctx.Err()
+			}
+			continue
+		}
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			return chatResponse{}, fmt.Errorf("chat completion status %s: %s", resp.Status, truncateText(string(body), 1000))
+		}
+		var decoded chatResponse
+		if err := json.Unmarshal(body, &decoded); err != nil {
+			return chatResponse{}, fmt.Errorf("decode chat completion response: %w", err)
+		}
+		return decoded, nil
 	}
-	req.Header.Set("Authorization", "Bearer "+a.config.apiKey)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return chatResponse{}, fmt.Errorf("chat completion request: %w", err)
+}
+
+func retryableStatus(status int) bool {
+	return status == http.StatusTooManyRequests || status == http.StatusInternalServerError || status == http.StatusBadGateway || status == http.StatusServiceUnavailable || status == http.StatusGatewayTimeout
+}
+
+func retryBackoff(attempt int) time.Duration {
+	if attempt > 3 {
+		attempt = 3
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return chatResponse{}, err
+	return time.Duration(1<<attempt) * time.Second
+}
+
+func parseRetryAfter(value string) (time.Duration, bool) {
+	if value == "" {
+		return 0, false
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return chatResponse{}, fmt.Errorf("chat completion status %s: %s", resp.Status, truncateText(string(body), 1000))
+	if seconds, err := strconv.Atoi(value); err == nil {
+		if seconds < 0 {
+			seconds = 0
+		}
+		return time.Duration(seconds) * time.Second, true
 	}
-	var decoded chatResponse
-	if err := json.Unmarshal(body, &decoded); err != nil {
-		return chatResponse{}, fmt.Errorf("decode chat completion response: %w", err)
+	if at, err := http.ParseTime(value); err == nil {
+		return time.Until(at), true
 	}
-	return decoded, nil
+	return 0, false
+}
+
+func sleepBeforeRetry(ctx context.Context, delay time.Duration) bool {
+	if delay <= 0 {
+		return ctx.Err() == nil
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func toolDefinitions() []chatTool {
