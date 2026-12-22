@@ -22,7 +22,7 @@
 - [ ] **repository maintenance を roadmap scale に合わせる** — 機能追加前に test、experiment、upstream compatibility、design document の管理コストを下げる。証拠: [roadmap issue #69](https://github.com/podhmo/zuru/issues/69)。
   - [ ] **`cmd/zuru/main_test.go` を分割する** — 約3300行の test を領域ごとの contract test に分け、event schema validation と組み合わせる。
   - [ ] **`experiments/` に lifecycle を設ける** — active / promoted / archived を決め、archived になったものは sketch へのリンクだけ残して削除する。
-  - [ ] **minigo main への nightly compatibility test を用意する** — upstream の破壊的変更を早く検知する。
+  - [x] **minigo main への nightly compatibility test を用意する** — upstream の破壊的変更を早く検知する。
   - [ ] **`design.md` の仕様と時点状態を分離する** — 仕様の中身（契約）を残し、interim 実装や upstream 待ちの状態は decisions.md または TODO.md へ移す。
 
 ## Roadmap
