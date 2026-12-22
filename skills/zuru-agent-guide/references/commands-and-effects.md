@@ -22,9 +22,9 @@ ordinary Taskfiles, `task.Run` / `task.Sh` are simpler and easier to audit.
 
 `task.Env(name)` reads environment input. Do not put secrets in command
 arguments or stdout merely because events are structured: `cmd.start` records
-argv/shell lines, and command record fixtures store stdout/stderr verbatim.
-Pass secrets through the environment or files and treat traces as sensitive
-artifacts.
+argv/shell lines, and both command record fixtures and persistent run records
+store command output verbatim. Pass secrets through the environment or files
+and treat traces plus `.zuru/runs/` as sensitive artifacts.
 
 ## Filesystem effects and `task.Target`
 
@@ -42,10 +42,8 @@ zuru run --dry-run Build
 
 Interpretation rules:
 
-- `cmd.start.dry_run=true` means the subprocess was planned
-- `cmd.end.status="skipped"` means it was not executed
-- selected filesystem mutations emit `effect.start` / `effect.end`
 - reads, control flow, dependency scheduling, and `task.Target` still execute
+- covered subprocesses and filesystem mutations are planned but skipped
 - `task.Output` returns an empty string because the command did not run
 
 The last point can change output-dependent branches. That is a contract

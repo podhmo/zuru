@@ -20,7 +20,7 @@ When a cycle diagnostic is verbose, read the innermost `dependency cycle at
 
 Declare typed parameters rather than parsing strings inside the task when the
 value is part of the task interface. Invocation spelling is a CLI concern;
-check `zuru --help` rather than memorizing positional and JSON forms here.
+check `zuru help` rather than memorizing positional and JSON forms here.
 
 ## Imports, helpers, and tests
 
@@ -33,9 +33,3 @@ Use tagged Go tests only for pure helper logic, and zuru record/replay for
 task execution or output-dependent branches. Compiled unit tests must not
 invoke zuru intrinsics. The concrete filenames and commands are in the `task`
 package documentation.
-
-## Output and logging
-
-Use `task.Log` for semantic progress/facts that an agent should consume as a
-structured message. Use `fmt.Println` only for incidental human-ish output.
-Attribution is not a reason to prefer unstructured output for semantic facts.

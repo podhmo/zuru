@@ -28,8 +28,8 @@ Important points:
 
 ## Side effects
 
-The parallel demo executes `sh -c 'sleep 0.1'` through `task.Sh`. It writes no files.
+The parallel demo executes `sh -c 'sleep 0.1'` through `task.Sh`. Apart from zuru's run record, it writes no files.
 
 ## Non-goal
 
-This example keeps dependency failure semantics small. Intentional failures, sibling drain behavior, and cycles are in [07-error-taxonomy](../07-error-taxonomy/).
+This example keeps dependency failure semantics small. Intentional failures, sibling drain behavior, and retry scope are in [07-error-taxonomy](../07-error-taxonomy/).

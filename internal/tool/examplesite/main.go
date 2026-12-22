@@ -22,11 +22,9 @@ import (
 )
 
 type exampleInfo struct {
-	N            int
-	Dir          string
-	Theme        string
-	Demonstrates string
-	Events       string
+	N     int
+	Dir   string
+	Theme string
 }
 
 type commandSpec struct {
@@ -51,9 +49,7 @@ var commandSpecs = map[string][]commandSpec{
 		{Command: "zuru list"},
 		{Command: "zuru run"},
 		{Command: "zuru run 'Greet:podhmo,2,true'"},
-		{Command: `zuru run --task-json '{"name":"Tags","params":{"values":["alpha","beta"]}}'`},
-		{Command: "zuru run 'Join:alpha,beta'"},
-		{Command: "ZURU_EXAMPLE_NAME=podhmo zuru run Whoami"},
+		{Command: `zuru run --task-json '{"name":"Greet","params":{"name":"podhmo","count":2,"excited":true}}'`},
 	},
 	"02-dependencies": {
 		{Command: "zuru run"},
@@ -63,7 +59,6 @@ var commandSpecs = map[string][]commandSpec{
 	"03-commands-events": {
 		{Command: "zuru run"},
 		{Command: "zuru run Capture"},
-		{Command: "zuru run FailCommand", WantStatus: 1},
 	},
 	"04-files-dry-run": {
 		{Command: "zuru run --dry-run"},
@@ -78,20 +73,19 @@ var commandSpecs = map[string][]commandSpec{
 		{Command: "zuru run -f Taskfile.go -f task_helpers.go"},
 		{Command: "zuru run -f Taskfile.go", WantStatus: 1},
 		{Command: "zuru run -f worker/Taskfile.go Build"},
-		{Command: "zuru run -f Taskfile.go -f task_helpers.go WorkerIn"},
+		{Command: "zuru run -f Taskfile.go -f task_helpers.go Worker"},
 	},
 	"07-error-taxonomy": {
-		{Command: "zuru run TaskError", WantStatus: 1},
 		{Command: "zuru run CommandError", WantStatus: 1},
+		{Command: "zuru show last --failed"},
 		{Command: "zuru run DependencyError", WantStatus: 1},
-		{Command: "zuru run ExitError", WantStatus: 1},
-		{Command: "zuru run CycleA", WantStatus: 1},
-		{Command: "zuru run MissingTask", WantStatus: 2},
+		{Command: "zuru show last --failed"},
 	},
 	"08-output-formats": {
 		{Command: "zuru --format text run"},
 		{Command: "zuru run --quiet"},
 		{Command: "zuru run --quiet Fail", WantStatus: 1},
+		{Command: "zuru show last --failed"},
 	},
 }
 
@@ -206,7 +200,7 @@ func readExamplesIndex(path string) ([]exampleInfo, string, error) {
 			continue
 		}
 		cells := splitTableRow(line)
-		if len(cells) < 4 {
+		if len(cells) < 2 {
 			continue
 		}
 		link := cells[0]
@@ -227,7 +221,7 @@ func readExamplesIndex(path string) ([]exampleInfo, string, error) {
 		if err != nil {
 			continue
 		}
-		examples = append(examples, exampleInfo{N: n, Dir: dir, Theme: cells[1], Demonstrates: cells[2], Events: cells[3]})
+		examples = append(examples, exampleInfo{N: n, Dir: dir, Theme: cells[1]})
 	}
 	intro := text
 	if i := strings.Index(text, "\n## Examples"); i >= 0 {

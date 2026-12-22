@@ -1,6 +1,6 @@
 # 06-project-layout
 
-Learn how explicit file sets and subdirectory Taskfiles behave.
+Learn how explicit file sets and subdirectory Taskfiles change the composition boundary.
 
 ## Multi-file Taskfile
 
@@ -16,9 +16,9 @@ For comparison, this incomplete invocation fails at runtime with `undefined: hel
 zuru run -f Taskfile.go
 ```
 
-The failure is useful diagnostics practice: static discovery can see `Default`, while execution cannot resolve a helper in an unloaded file.
+Static discovery can see `Default`, while execution cannot resolve a helper in an unloaded file.
 
-## Subdirectory direct execution
+## Subdirectory execution
 
 Run the independent worker task directly:
 
@@ -30,26 +30,17 @@ The logged working directory is `worker/`, because zuru anchors execution to the
 
 ## Recursive delegation
 
-The root `Worker` task delegates through a child zuru subprocess:
+The root `Worker` task uses `task.RunIn` to start a child zuru process inside `worker/`:
 
 ```sh
 zuru run -f Taskfile.go -f task_helpers.go Worker
-zuru run -f Taskfile.go -f task_helpers.go WorkerIn
 ```
 
-`Worker` names `worker/Taskfile.go` from the parent directory. `WorkerIn` instead uses `task.RunIn` to start the child process inside `worker/` and names the child file as `Taskfile.go`.
+Child JSONL is not merged into the parent event stream. It appears as parent `cmd.stdout` text; use recursive delegation only when the subprocess boundary is intentional.
 
-This requires `zuru` to be on `PATH`. The child invocations pass `--format jsonl` explicitly so nested output remains machine-readable even when the parent uses text output. The child JSONL is not merged into the parent event stream. It appears as parent `cmd.stdout` text and can be decoded in a second pass:
+## Choose the boundary
 
-```sh
-zuru run -f Taskfile.go -f task_helpers.go Worker |
-  jq -r 'select(.type == "cmd.stdout") | .data.text | fromjson? | select(.type == "log") | .data.message'
-```
-
-## When to use which boundary
-
-- same package helper code: repeat `-f`
-- reusable non-task logic: use ordinary Go packages/imports where minigo support allows
+- same-package helper code: repeat `-f`
 - independent subdirectory task set: execute `zuru run -f subdir/Taskfile.go`
 - root orchestration across that boundary: recursive zuru subprocess
 
@@ -57,4 +48,4 @@ Cross-directory files are not merged into one interpreted package.
 
 ## Side effects
 
-The recursive demo starts another local zuru process. It writes no files.
+The recursive demo starts another local zuru process. Apart from zuru run records, it writes no files.

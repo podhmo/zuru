@@ -19,42 +19,30 @@ In an empty project directory:
 zuru init
 zuru list
 zuru run
-zuru doctor
 ```
 
-`zuru init` writes a representative starter `Taskfile.go`. `zuru list`
-discovers tasks without executing package initialization; `zuru run` executes
-`Default` when no task is named. Operational output is JSON Lines on stdout
-by default; help is the plain-text exception. Use `--format text` or
-`ZURU_REPORT_FORMAT=text` only for human-oriented reading, not machine consumers.
+`zuru init` writes a representative starter `Taskfile.go`. Use `zuru list`
+before `zuru run`; exact command inventory and output rules live in `zuru help`
+and `zuru help --long`. Agents should consume the default JSONL stream rather
+than the human-oriented text renderer.
 
-For editor and type-check support, the Taskfile's module must require
-`github.com/podhmo/zuru`. Runtime execution can work module-less because zuru
-host-binds the `task` package, but gopls/`go doc` cannot resolve imports
-without the module dependency. Run `zuru doctor` before inventing editor
-configuration.
+For setup, editor, or type-check issues, run `zuru doctor`
+before inventing configuration. The runtime/module/tooling boundary is in
+`zuru help --long`; do not duplicate it here.
 
 ## Choose the use case first
 
 | Use case | First action | Depth reference |
 | --- | --- | --- |
 | Write or revise a Taskfile | start from `zuru init`, then check `zuru list` | [references/taskfiles.md](references/taskfiles.md) |
-| Invoke tasks with arguments | prefer repeated `--task-json` for machine-generated calls | `zuru --help` |
+| Invoke tasks with arguments | prefer repeated `--task-json` for machine-generated calls | `zuru help` |
 | Compose tasks or dependencies | use `task.Deps`, `task.SerialDeps`, and `task.F` deliberately | [references/taskfiles.md](references/taskfiles.md) |
 | Run subprocesses or capture output | choose `Run`, `Sh`, `RunIn`, or `Output` by boundary need | [references/commands-and-effects.md](references/commands-and-effects.md) |
 | Use dry-run, file effects, or up-to-date checks | understand what is skipped versus still executed | [references/commands-and-effects.md](references/commands-and-effects.md) |
 | Split files or work in subdirectories | keep one directory/package per explicit file set | `zuru help --long` |
 | Consume zuru output as an agent | parse stdout JSONL and treat `run.end` as the terminal status | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
 | Test command-dependent control flow | record a real command trace, then replay the fixture | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
-| Diagnose a failure | classify usage/load/trap/task/dependency/command/effect/cancelled first | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
-
-## Common traps
-
-- `zuru list` is static discovery; `zuru run` is the execution check.
-- Dry-run can change output-dependent branches because `task.Output` is empty.
-- Command replay does not recreate filesystem writes.
-- Module-less execution does not provide editor or `go doc` support.
-- Taskfiles are trusted code; zuru is not an untrusted-script sandbox.
+| Diagnose a failure | classify usage/load/trap/panic/task/dependency/exit/command/effect/cancelled first | [references/events-and-troubleshooting.md](references/events-and-troubleshooting.md) |
 
 ## Load references on demand
 

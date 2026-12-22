@@ -44,4 +44,4 @@ This example intentionally uses `os.MkdirAll` and `os.WriteFile`, which are clea
 zuru run Clean
 ```
 
-`out/` is the only side-effect location.
+`out/` is the only task-managed side-effect location. zuru also writes its run record under `.zuru/runs/`.

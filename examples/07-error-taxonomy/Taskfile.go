@@ -4,15 +4,9 @@ package main
 
 import (
 	"fmt"
-	"os"
 
 	"github.com/podhmo/zuru/task"
 )
-
-// TaskError intentionally returns an error from the task body.
-func TaskError() error {
-	return fmt.Errorf("intentional task failure")
-}
 
 // CommandError intentionally returns a failing subprocess.
 func CommandError() error {
@@ -36,23 +30,5 @@ func SlowDependency() error {
 		return err
 	}
 	task.Log("slow sibling completed")
-	return nil
-}
-
-// ExitError intentionally requests interpreter process termination.
-func ExitError() error {
-	os.Exit(0)
-	return nil
-}
-
-// CycleA participates in an intentional dependency cycle.
-func CycleA() error {
-	task.Deps(CycleB)
-	return nil
-}
-
-// CycleB participates in an intentional dependency cycle.
-func CycleB() error {
-	task.Deps(CycleA)
 	return nil
 }
