@@ -337,12 +337,12 @@ func Value() string { return "ok" }
 	if origins["fixture.test/zuru-cli/subpkg"] != "user-source" || origins["fixture.test/zuru-cli/transitive"] != "user-source" {
 		t.Fatalf("user source origins mismatch: %#v", origins)
 	}
-	if origins["io/fs"] != "host-internal" {
-		t.Fatalf("io/fs origin = %q, want host-internal: %#v", origins["io/fs"], origins)
+	if _, ok := origins["io/fs"]; ok {
+		t.Fatalf("io/fs should not be materialized for host type metadata: %#v", origins)
 	}
 }
 
-func TestLoadTraceSharedDirectImportIsAmbiguous(t *testing.T) {
+func TestLoadTraceDirectSourceImportIsUserSource(t *testing.T) {
 	dir := writeFixture(t, map[string]string{
 		"Taskfile.go": `//go:build task
 
@@ -353,7 +353,7 @@ import (
     "os"
 )
 
-// Default directly uses a package also materialized through host internals.
+// Default directly uses a source-interpreted stdlib package.
 func Default() {
     _ = fs.ValidPath("x")
     _ = os.Getenv("ZURU_TEST")
@@ -370,7 +370,7 @@ func Default() {
 			found = ev.Data["origin"].(string)
 		}
 	}
-	if found != "ambiguous" {
-		t.Fatalf("io/fs origin = %q, want ambiguous", found)
+	if found != "user-source" {
+		t.Fatalf("io/fs origin = %q, want user-source", found)
 	}
 }

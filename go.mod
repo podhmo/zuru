@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/invopop/jsonschema v0.14.0
-	github.com/podhmo/minigo v0.1.1-0.20261221170302-e79747287de2
+	github.com/podhmo/minigo v0.3.0
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 )
 
