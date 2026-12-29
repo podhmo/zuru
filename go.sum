@@ -14,8 +14,8 @@ github.com/pb33f/ordered-map/v2 v2.3.1 h1:5319HDO0aw4DA4gzi+zv4FXU9UlSs3xGZ40wcP
 github.com/pb33f/ordered-map/v2 v2.3.1/go.mod h1:qxFQgd0PkVUtOMCkTapqotNgzRhMPL7VvaHKbd1HnmQ=
 github.com/pmezard/go-difflib v1.0.0 h1:4DBwDE0NGyQoBHbLQYPwSUPoCMWR5BEzIk/f1lZbAQM=
 github.com/pmezard/go-difflib v1.0.0/go.mod h1:iKH77koFhYxTK1pcRnkKkqfTogsbg7gZNVY4sRDYZ/4=
-github.com/podhmo/minigo v0.1.1-0.20261221170302-e79747287de2 h1:/nfg0xVqYX72KSTZGYRGif0GDS/Qrv3yRLuDHmmTFXo=
-github.com/podhmo/minigo v0.1.1-0.20261221170302-e79747287de2/go.mod h1:ZtTxY8mWaE6ax5PE8W2fV/Gq6pN2nQBTUetXlqFOckA=
+github.com/podhmo/minigo v0.3.0 h1:yAn6mQ/sMW/+qm3rqUlKaIIJpRU4lf8ox6Gz97q94Fk=
+github.com/podhmo/minigo v0.3.0/go.mod h1:ZtTxY8mWaE6ax5PE8W2fV/Gq6pN2nQBTUetXlqFOckA=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3 h1:1EYB5IzjZawrrnELUi78f9fPu57HuXjmddZPjrls/28=
 github.com/santhosh-tekuri/jsonschema/v6 v6.0.3/go.mod h1:JXeL+ps8p7/KNMjDQk3TCwPpBy0wYklyWTfbkIzdIFU=
 github.com/stretchr/testify v1.11.1 h1:7s2iGBzp5EwR7/aIZr8ao5+dra3wiQyKjjFuvgVKu7U=
