@@ -6,10 +6,10 @@ zuru は minigo embedding で実装するため、開発時にも `minigo` CLI �
 
 ## CLI
 
-baseline は minigo v0.1.0 とする。
+baseline は minigo v0.3.0 とする。
 
 ```sh
-go install github.com/podhmo/minigo/cmd/minigo@v0.1.0
+go install github.com/podhmo/minigo/cmd/minigo@v0.3.0
 minigo version
 ```
 
@@ -21,7 +21,7 @@ minigo run ./main.go Main
 
 ## skill
 
-`skills/minigo-agent-guide/` は upstream `podhmo/minigo` の `skills/minigo-agent-guide/` を v0.1.0 時点でコピーした canonical copy である。agent runtime 側は symlink にする。
+`skills/minigo-agent-guide/` は upstream `podhmo/minigo` の `skills/minigo-agent-guide/` を v0.3.0 時点でコピーした canonical copy である。agent runtime 側は symlink にする。
 
 - `.agents/skills/minigo-agent-guide`
 - `.devin/skills/minigo-agent-guide`
